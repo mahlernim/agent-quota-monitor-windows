@@ -23,7 +23,9 @@ try {
     $bundle = Join-Path $destination 'agent-quota-monitor-windows'
     & $sdk publish native/AgentQuotaMonitor.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -o $bundle --nologo
     if ($LASTEXITCODE) { throw 'WPF build failed.' }
-    & $python -m PyInstaller --clean --windowed --onedir --noupx --name quota-backend `
+    # App.LaunchBackend starts this console executable with CreateNoWindow.
+    # ConPTY can then initialize without briefly opening a visible console.
+    & $python -m PyInstaller --clean --console --onedir --noupx --name quota-backend `
         --paths $PSScriptRoot --additional-hooks-dir (Join-Path $PSScriptRoot 'packaging/hooks') `
         --distpath (Join-Path $destination 'reader') --workpath build/backend --specpath build `
         --collect-binaries winpty --add-binary "${PSScriptRoot}/.venv-build/Lib/site-packages/winpty/OpenConsole.exe:winpty" `
