@@ -154,10 +154,13 @@ class AutomaticTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         install('codex', row)
                 self.assertEqual(popen.call_count, 3)
-                row['executable'] = str(root / '.local/bin/claude.exe')
+                launcher = root / '.local/bin/claude.exe'
+                launcher.parent.mkdir(parents=True)
+                launcher.touch()
+                row['executable'] = str(launcher.resolve())
                 with patch('pathlib.Path.home', return_value=root):
                     self.assertTrue(install('claude', row))
-                self.assertEqual(popen.call_args.args[0], [row['executable'], 'update'])
+                self.assertEqual(popen.call_args.args[0], [str(launcher), 'update'])
                 with patch('subprocess.run', return_value=Mock(returncode=0, stdout=b'  update    Update Codex to the latest version')):
                     self.assertTrue(install('codex', row))
                 row.update(latest='bogus')
