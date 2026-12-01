@@ -829,6 +829,9 @@ nav {
   max-width:110px;
   cursor:pointer;
 }
+html[lang="pt-BR"] .language-control select {
+  max-width:none;
+}
 .language-control select:focus-visible {
   outline:3px solid #246fbd;
   outline-offset:3px;

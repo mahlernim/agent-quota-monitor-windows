@@ -1,6 +1,6 @@
 import { translations } from './translations.js';
 
-const supported = ['en', 'ko', 'ja', 'es'];
+const supported = ['en', 'ko', 'ja', 'es', 'pt-BR'];
 const preferenceKey = 'aqm-site-language';
 const selector = document.querySelector('#language');
 
@@ -47,6 +47,7 @@ try { saved = localStorage.getItem(preferenceKey); } catch { /* Use browser pref
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
 const detected = browserLanguages
   .map(language => String(language).toLowerCase().split(/[-_]/)[0])
+  .map(language => language === 'pt' ? 'pt-BR' : language)
   .find(language => supported.includes(language));
 setLanguage(supported.includes(saved) ? saved : (detected ?? 'en'));
 selector.addEventListener('change', () => setLanguage(selector.value, true));
