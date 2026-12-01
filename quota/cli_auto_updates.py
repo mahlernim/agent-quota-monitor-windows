@@ -28,21 +28,23 @@ def supported(provider, row):
 def active(provider, row):
     """Check the matching executable without accessing command lines or session data."""
     shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-    process_name = Path(IMAGES[provider]).stem
+    executable = Path(row['executable']).resolve()
+    env = {**os.environ, 'AQM_CLI_LAUNCHER_NAME': Path(IMAGES[provider]).stem,
+           'AQM_CLI_RESOLVED_NAME': executable.stem}
     script = ("$ErrorActionPreference='Stop'\n"
               "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n"
-              f"$paths = @(Get-Process | Where-Object ProcessName -eq '{process_name}' | "
+              "$names = @($env:AQM_CLI_LAUNCHER_NAME, $env:AQM_CLI_RESOLVED_NAME)\n"
+              "$paths = @(Get-Process | Where-Object { $_.ProcessName -in $names } | "
               "ForEach-Object { [string]$_.Path })\n"
               "ConvertTo-Json -InputObject $paths -Compress")
     result = subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-Command', script],
-                            stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                            stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=10,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
         return True
     paths = json.loads(result.stdout)
     if not isinstance(paths, list):
         return True
-    executable = Path(row['executable'])
     return any(not path or Path(path).resolve() == executable for path in paths)
 
 
@@ -70,6 +72,11 @@ def install(provider, row):
                 '--version', target, '--silent', '--disable-interactivity']
     else:
         path = row['executable']
+        if provider == 'claude':
+            launcher = Path.home() / '.local/bin/claude.exe'
+            if launcher.resolve() != Path(path):
+                raise ValueError('Native Claude installation changed')
+            path = str(launcher)
         if provider == 'codex':
             # Older CLIs may parse unknown words as prompts. Require an advertised subcommand.
             help_text = subprocess.run([path, '--help'], stdout=subprocess.PIPE, timeout=10, **options)
