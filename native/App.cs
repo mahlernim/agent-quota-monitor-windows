@@ -318,7 +318,7 @@ public sealed class App : Application
         if (File.Exists(packaged)) start.FileName = packaged;
         else
         {
-            var root = FindSource(); start.FileName = Path.Combine(root, ".venv-desktop", "Scripts", "pythonw.exe");
+            var root = FindSource(); start.FileName = Path.Combine(root, ".venv-desktop", "Scripts", "python.exe");
             start.WorkingDirectory = root; start.ArgumentList.Add("-m"); start.ArgumentList.Add("quota.server");
         }
         start.ArgumentList.Add("--app-version"); start.ArgumentList.Add(UpdateService.InstalledVersion);
