@@ -255,16 +255,16 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(self.connection.job['state'], 'verifying')
         self.connection.cancel(job['id'])
 
-    def test_opening_antigravity_desktop_never_claims_cli_quota_verification(self):
-        self.monitor.rows = [dict(id='cli', provider='antigravity', label='CLI',
-                                  source='Official Antigravity CLI /usage (desktop app not required)',
+    def test_antigravity_sign_in_resumes_paused_monitoring_once(self):
+        self.monitor.rows = [dict(id='cli', provider='antigravity', label='Current CLI',
                                   status='live', lastSuccess=101)]
+        self.process.status = 0
+        calls = []
+        self.monitor.refresh = lambda **kwargs: calls.append(kwargs)
         self.connection.start('antigravity')
         self.connection.worker.join(3)
-        self.assertEqual(self.connection.job['state'], 'opened')
-        self.assertIn('press Refresh', self.connection.job['message'])
-        self.assertEqual(self.monitor.next_discovery, 0)
-        self.assertFalse(self.process.terminated)
+        self.assertEqual(self.connection.job['state'], 'connected')
+        self.assertEqual(calls.count({'manual': True}), 1)
 
     def test_login_route_rejects_cross_origin_before_launch(self):
         server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.monitor, 0, self.connection))

@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 from quota import antigravity_activation as isolated
 from quota.activation_errors import ActivationFailure
-from quota.activation_runners import AntigravityRunner, NotLaunched
 from tests import test_activation as support
 
 
@@ -16,13 +15,6 @@ def report(name, data):
 
 
 class IsolationTests(unittest.TestCase):
-    def test_profile_failure_before_launch_releases_with_correct_reason(self):
-        with patch.object(isolated, 'validate', side_effect=OSError('private-path')), patch('quota.activation_runners.claude_cli.run') as run:
-            with self.assertRaises(NotLaunched) as raised:
-                AntigravityRunner().send(('agy.exe', 'model', 'revision', 'workspace', 'home'))
-            self.assertEqual(raised.exception.code, 'profile')
-            run.assert_not_called()
-
     def test_linked_profile_is_rejected_before_writing(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, LOCALAPPDATA=directory), patch.object(Path, 'is_junction', return_value=True):
             with self.assertRaises(ActivationFailure):

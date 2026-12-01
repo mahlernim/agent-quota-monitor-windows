@@ -29,52 +29,6 @@ def fail(code, retry_after=0):
 
 
 class AntigravityDiscoveryTests(unittest.TestCase):
-    def test_missing_cli_without_desktop_reports_the_cli_error(self):
-        with patch('quota.antigravity_cli.cli_account', side_effect=providers.ReadError('antigravity_cli_unavailable')), \
-                patch.object(providers, 'antigravity_desktop_accounts', return_value=[]):
-            with self.assertRaises(providers.ReadError) as raised:
-                providers.antigravity_accounts()
-        self.assertEqual(raised.exception.code, 'antigravity_cli_unavailable')
-
-    def test_unexpected_cli_failure_is_reported_without_details(self):
-        with patch('quota.antigravity_cli.cli_account', side_effect=OSError('secret path')), \
-                patch.object(providers, 'antigravity_desktop_accounts', return_value=[]):
-            with self.assertRaises(providers.ReadError) as raised:
-                providers.antigravity_accounts()
-        self.assertEqual(raised.exception.code, 'antigravity_cli_failed')
-
-    def test_placeholder_and_stale_desktop_card_explain_the_missing_cli(self):
-        now = [1000]
-        monitor = Monitor(MemoryVault(), clock=lambda: now[0])
-        monitor.enabled = {'antigravity'}
-        desktop = providers.account('antigravity', 'desktop', 'user@example.com',
-                                    'Official running Antigravity local service', lambda: (groups(), 'user@example.com'))
-        monitor.refresh_one(desktop)
-        now[0] = 1000 + INTERVAL * 3
-        with patch.object(providers, 'antigravity_accounts', side_effect=providers.ReadError('antigravity_cli_unavailable')):
-            monitor.refresh()
-        row = monitor.snapshot()['accounts'][0]
-        self.assertEqual((row['status'], row['error']), ('stale', 'antigravity_cli_unavailable'))
-
-    def test_desktop_lookup_is_skipped_without_a_language_server(self):
-        with patch.object(providers, 'process_names', return_value={'explorer.exe'}), \
-                patch.object(providers, 'powershell') as shell:
-            self.assertEqual(providers.antigravity_desktop_accounts(), [])
-        shell.assert_not_called()
-
-    def test_desktop_lookup_runs_when_listing_is_unavailable_or_a_server_exists(self):
-        for names in (None, {'language_server_windows_x64.exe'}):
-            with patch.object(providers, 'process_names', return_value=names), \
-                    patch.object(providers, 'powershell', return_value='[]') as shell:
-                self.assertEqual(providers.antigravity_desktop_accounts(), [])
-            shell.assert_called_once()
-
-    @unittest.skipUnless(os.name == 'nt', 'Windows process snapshot')
-    def test_process_listing_reads_names_only(self):
-        names = providers.process_names()
-        self.assertIsInstance(names, set)
-        self.assertTrue(any(name.startswith('python') for name in names))
-
     def test_install_offer_follows_the_cli_on_disk(self):
         monitor = Monitor(MemoryVault(), clock=lambda: 1000)
         link = connections.Connections(monitor, resolver=lambda provider: None)

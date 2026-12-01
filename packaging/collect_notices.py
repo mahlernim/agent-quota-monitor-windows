@@ -7,7 +7,8 @@ import sys
 bundle = Path(sys.argv[1])
 notices = bundle / 'licenses'
 notices.mkdir(exist_ok=True)
-for name in ('Pillow', 'PyInstaller'):
+shutil.copytree(Path(__file__).parent / 'licenses', notices, dirs_exist_ok=True)
+for name in ('Pillow', 'PyInstaller', 'pywinpty', 'pyte', 'wcwidth'):
     dist = metadata.distribution(name)
     target = notices / name
     target.mkdir(exist_ok=True)

@@ -2,6 +2,7 @@ import copy
 import threading
 import time
 from . import providers, model
+from .antigravity_cli import SESSION_ID
 from .copilot import copilot_account
 from .retry import MAX_TIMESTAMP, deadline, delay_seconds, finite_number
 
@@ -18,27 +19,11 @@ WAKE_ERRORS = frozenset(('network_unavailable', 'connection_or_response_error'))
 RING_FIELDS = {'accountId', 'groupId', 'bucketId'}
 
 
-def is_antigravity_cli(row):
-    return row.get('provider') == 'antigravity' and row.get('source', '').startswith('Official Antigravity CLI')
-
-
-def is_antigravity_desktop(row):
-    return row.get('provider') == 'antigravity' and row.get('source') == 'Official running Antigravity local service'
-
-
-def fresh_reading(row, now):
-    success = row.get('lastSuccess')
-    return row.get('status') == 'live' and not row.get('error') and finite_number(success) and now - success <= INTERVAL * 2
-
-
-def suppress_antigravity_desktop(row, hidden, now):
-    if not is_antigravity_cli(row):
-        return False
-    # Hiding an established CLI card must not revive desktop cards. Nor should
-    # changing source bypass a provider cooldown, even without a numeric delay.
-    if row['id'] in hidden or row.get('providerCooldown') or row.get('error') == 'rate_limited' or row.get('retryState') == 'suspended':
-        return True
-    return fresh_reading(row, now)
+def archived_antigravity(row):
+    return row.get('provider') == 'antigravity' and (
+        row.get('source', '').startswith('Official Antigravity CLI') or
+        row.get('source') == 'Official running Antigravity local service'
+    ) and row['id'] != SESSION_ID
 
 
 def ring_ids(order):
@@ -68,7 +53,7 @@ def poll_monitor(monitor, stop):
 
 def repair_retry_state(row, now):
     """Repair only scheduling metadata, leaving saved identity and quotas intact."""
-    if row.get('retryState') == 'suspended':
+    if row.get('retryState') in ('suspended', 'needs_user_action'):
         row['nextAttempt'] = None
     elif 'nextAttempt' in row:
         value = row['nextAttempt']
@@ -105,12 +90,14 @@ class Monitor:
         self.vault, self.clock = vault, clock
         self.settings_vault = settings_vault
         self.hidden = set()
+        self.dismissed_archives = set()
         self.order = []
         self.ring_order = []
         self.enabled = None
         if settings_vault:
             preferences = settings_vault.load()
             self.hidden = set(preferences.get('hiddenAccountIds', []))
+            self.dismissed_archives = set(preferences.get('dismissedAntigravityArchives', []))
             self.order = preferences.get('accountOrder', [])
             try:
                 ring_ids(preferences.get('ringOrder', []))
@@ -152,12 +139,12 @@ class Monitor:
             self.enabled = set(enabled)
             self.next_discovery = 0
 
-    def _save_hidden(self, hidden):
+    def _save_hidden(self, hidden, dismissed_archives):
         if self.settings_vault:
             settings = self.settings_vault.load()
-            settings['hiddenAccountIds'] = sorted(hidden)
+            settings.update(hiddenAccountIds=sorted(hidden), dismissedAntigravityArchives=sorted(dismissed_archives))
             self.settings_vault.save(settings)
-        self.hidden = hidden
+        self.hidden, self.dismissed_archives = hidden, dismissed_archives
 
     def remove_account(self, account_id):
         with self.lock:
@@ -168,12 +155,14 @@ class Monitor:
             if row['provider'] == 'antigravity':
                 # A requested-connection placeholder must not replace the removed card.
                 hidden.add(model.identity('requested-google', row['label']))
-            self._save_hidden(hidden)
+            dismissed = self.dismissed_archives | ({account_id} if archived_antigravity(row) else set())
+            self._save_hidden(hidden, dismissed)
             return True
 
     def restore_accounts(self):
         with self.lock:
-            self._save_hidden(set())
+            self._save_hidden(set(), set())
+            self.next_discovery = 0
 
     def save_layout(self, order, removed):
         if not isinstance(order, list) or not isinstance(removed, list):
@@ -191,11 +180,12 @@ class Monitor:
                 row = visible[key]
                 if row['provider'] == 'antigravity':
                     hidden.add(model.identity('requested-google', row['label']))
+            dismissed = self.dismissed_archives | {key for key in removed if archived_antigravity(visible[key])}
             if self.settings_vault:
                 settings = self.settings_vault.load()
-                settings.update(hiddenAccountIds=sorted(hidden), accountOrder=order)
+                settings.update(hiddenAccountIds=sorted(hidden), accountOrder=order, dismissedAntigravityArchives=sorted(dismissed))
                 self.settings_vault.save(settings)
-            self.hidden, self.order = hidden, list(order)
+            self.hidden, self.order, self.dismissed_archives = hidden, list(order), dismissed
             return True
 
     def save_ring_order(self, order):
@@ -214,11 +204,27 @@ class Monitor:
             self.ring_order = copy.deepcopy(order)
             return True
 
+    def _legacy_hide_blocks_session(self):
+        # Keep pre-upgrade hide choices even if their cached row is missing.
+        # Dismissing an archived card in this version affects only that card.
+        return any(key != SESSION_ID and (key.startswith('antigravity-') or
+                   archived_antigravity(self.rows.get(key, {})))
+                   for key in self.hidden - self.dismissed_archives)
+
+    def _session_blocked(self, now):
+        return self._legacy_hide_blocks_session() or any(
+            archived_antigravity(row) and (row.get('retryState') == 'suspended' or
+                ((row.get('providerCooldown') or row.get('error') == 'rate_limited') and
+                 now < (row.get('nextAttempt') or 0)))
+            for row in self.rows.values())
+
     def refresh_one(self, account):
         now = self.clock()
         key = account['id']
         with self.lock:
             if key in self.hidden or (self.enabled is not None and account['provider'] not in self.enabled):
+                return
+            if key == SESSION_ID and self._session_blocked(now):
                 return
             old = copy.deepcopy(self.rows.get(key, {}))
         repair_retry_state(old, now)
@@ -231,7 +237,7 @@ class Monitor:
             old.update({field: account[field] for field in CLIENT_FIELDS if field in account})
         else:
             migrated = False
-        if old.get('retryState') == 'suspended':
+        if old.get('retryState') in ('suspended', 'needs_user_action'):
             with self.lock:
                 self.rows[key] = old
             return
@@ -258,6 +264,12 @@ class Monitor:
             next_attempt = deadline(now, delay)
             row.update(status='stale' if row['lastSuccess'] else 'pending', error=code, failures=failures,
                        nextAttempt=next_attempt, providerCooldown=provider_delay > 0)
+            if key == SESSION_ID:
+                # A failed read belongs to no newly observed account. Keep the
+                # label that accompanied the retained last successful reading.
+                row['label'] = old.get('label', row['label'])
+                if code in ('sign_in_required', 'antigravity_trust_required', 'antigravity_setup_required') and not provider_delay:
+                    row.update(retryState='needs_user_action', nextAttempt=None)
             if next_attempt is None:
                 row.update(retryState='suspended', retryReason='provider_cooldown_unrepresentable')
         with self.lock:
@@ -287,11 +299,21 @@ class Monitor:
             self.next_discovery = 0
         return self.refresh()
 
-    def refresh(self):
-        if not self.refresh_lock.acquire(blocking=False):
+    def refresh(self, *, manual=False):
+        # Manual requests already run off the UI thread. Let a concurrent poll
+        # finish so it cannot swallow the one explicit authorization to retry.
+        if not self.refresh_lock.acquire(blocking=manual):
             return False
         try:
             now = self.clock()
+            with self.lock:
+                session = self.rows.get(SESSION_ID, {})
+                local_setup = session.get('error') in ('antigravity_cli_unavailable', 'antigravity_cli_auth_unsupported')
+                if (manual and (session.get('retryState') == 'needs_user_action' or local_setup)
+                        and not session.get('providerCooldown') and session.get('retryState') != 'suspended'):
+                    session.pop('retryState', None)
+                    session.pop('nextAttempt', None)
+                    self.next_discovery = 0
             if now < self.next_discovery:
                 return False
             self.next_discovery = now + 60
@@ -309,24 +331,11 @@ class Monitor:
                     if provider == 'claude' and isinstance(err, providers.ReadError):
                         discovery_clients[provider] = getattr(err, 'client_fields', {})
             self._refresh_accounts(found)
-            # Discovery can find a CLI session whose quota read still fails.
-            # Read the desktop as an independent source, never relabel its quota
-            # as belonging to the CLI's verified Google subject.
-            cli_accounts = [a for a in found if is_antigravity_cli(a)]
-            with self.lock:
-                fallback = cli_accounts and not any(
-                    suppress_antigravity_desktop(self.rows.get(a['id'], a), self.hidden, now)
-                    for a in cli_accounts)
-            if fallback:
-                try:
-                    desktop = providers.antigravity_desktop_accounts()
-                except Exception:
-                    desktop = []
-                found.extend(desktop)
-                self._refresh_accounts(desktop)
             ids = {a['id'] for a in found}
             with self.lock:
                 for key, row in list(self.rows.items()):
+                    if archived_antigravity(row):
+                        continue
                     if key not in ids:
                         # A recent reading ages out on the normal schedule. The error explains why.
                         success = row.get('lastSuccess')
@@ -360,21 +369,19 @@ class Monitor:
         with self.lock:
             rows = copy.deepcopy(list(self.rows.values()))
             hidden = self.hidden.copy()
+            hide_session = self._legacy_hide_blocks_session()
             order = {key: i for i, key in enumerate(self.order)}
             enabled = self.enabled.copy() if self.enabled is not None else None
         now = self.clock()
-        # Select one source family for display. Retain each source's identity,
-        # cached readings, errors, and pins without merging accounts by email.
-        cli_rows = [r for r in rows if is_antigravity_cli(r)]
-        if cli_rows:
-            desktop_rows = [r for r in rows if is_antigravity_desktop(r) and r['id'] not in hidden
-                            and fresh_reading(r, now) and not self.polling_error]
-            if desktop_rows and not any(suppress_antigravity_desktop(r, hidden, now) for r in cli_rows):
-                selected = {r['id'] for r in desktop_rows}
-                rows = [r for r in rows if not is_antigravity_cli(r)
-                        and (not is_antigravity_desktop(r) or r['id'] in selected)]
-            else:
-                rows = [r for r in rows if not is_antigravity_desktop(r)]
+        # Keep archived cards addressable by their original pins, but never
+        # present an old source as live, even before the first discovery.
+        for row in rows:
+            if archived_antigravity(row):
+                row.pop('sessionRevision', None)
+                row.update(status='stale' if row.get('lastSuccess') else 'pending',
+                           error='antigravity_source_retired', retryState='archived', nextAttempt=None)
+        if hide_session:
+            rows = [row for row in rows if row['id'] != SESSION_ID]
         for label in self.desired_google:
             # This is a requested connection, not a verified or merged account.
             if not any(r['provider'] == 'antigravity' and (r['label'] == label or r.get('accountEmail') == label) for r in rows):

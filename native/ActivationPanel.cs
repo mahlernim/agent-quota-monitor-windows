@@ -109,7 +109,7 @@ internal sealed class ActivationPanel : StackPanel
             string explanation = QuotaItem.Text(row, "status") + " " + QuotaItem.Text(row, "reason");
             check.ToolTip = explanation.Trim();
             AutomationProperties.SetHelpText(check, explanation.Trim());
-            statuses[id].Text = supported[id] ? QuotaItem.Text(row, "status") : "Unavailable";
+            statuses[id].Text = supported[id] ? QuotaItem.Text(row, "status") : QuotaItem.Text(row, "reason", "Unavailable");
             statuses[id].ToolTip = explanation.Trim();
             statuses[id].Visibility = check.IsChecked == true || !supported[id] ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -123,6 +123,9 @@ internal sealed class ActivationPanel : StackPanel
         feedback.Text = "Saving…"; feedback.Visibility = Visibility.Visible;
         bool nextEnabled = enabled.IsChecked == true;
         var nextSelections = selectionChange ? selections.Where(s => s.Value.IsChecked == true).Select(s => s.Key).ToHashSet() : confirmedSelections;
+        if (selectionChange)
+            nextSelections.UnionWith(confirmedSelections.Where(key =>
+                key.StartsWith("antigravity-", StringComparison.Ordinal) && !selections.ContainsKey(key)));
         var payload = new Dictionary<string, object> { ["enabled"] = nextEnabled, ["idleMinutes"] = 30 };
         // Turning the feature off retains selections, including temporarily undiscovered accounts.
         if (selectionChange) payload["accounts"] = nextSelections.ToArray();

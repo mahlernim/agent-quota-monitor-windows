@@ -206,7 +206,7 @@ internal static class Program
         var panel = new ActivationPanel(http);
         Check(!Field<Expander>(panel, "windowOptions").IsExpanded, "Activation window choices start folded");
         JsonObject sample = JsonNode.Parse("""
-            {"activation":{"storageError":false,"preferences":{"enabled":false,"accounts":[],"idleMinutes":30,"suggestions":true},
+            {"activation":{"storageError":false,"preferences":{"enabled":false,"accounts":["antigravity-archived|gemini|weekly"],"idleMinutes":30,"suggestions":true},
             "accounts":[{"accountId":"claude-a","label":"Sample Claude","supported":true,"status":"Waiting for the inactivity delay.","reason":"Synthetic runner"},
             {"accountId":"antigravity-b","label":"Sample Antigravity","supported":false,"status":"Unavailable","reason":"Runner unverified"}]}}
             """)!.AsObject();
@@ -250,7 +250,8 @@ internal static class Program
             "An older status response cannot undo a successful immediate save");
         var saved = JsonNode.Parse(backend.LastBody!)!;
         Check(backend.LastPath == "/api/activation" && saved["enabled"]!.GetValue<bool>() &&
-            saved["accounts"]!.AsArray().Count == 1 && saved["accounts"]![0]!.GetValue<string>() == "claude-a" &&
+            saved["accounts"]!.AsArray().Select(item => item!.GetValue<string>()).ToHashSet()
+                .SetEquals(new[] { "claude-a", "antigravity-archived|gemini|weekly" }) &&
             saved["idleMinutes"]!.GetValue<int>() == 30 && saved["suggestions"] is null && saved["dismiss"] is null,
             "Immediate saves use the fixed delay without changing reminder preferences or dismissals");
         backend.PostStatus = HttpStatusCode.ServiceUnavailable;
@@ -329,22 +330,14 @@ internal static class Program
             row["error"] = error;
             return Parse(sample.ToJsonString())[0];
         }
-        const string cliSource = "Official Antigravity CLI /usage (desktop app not required)";
+        const string cliSource = "Official Antigravity CLI interactive /usage";
         const string desktopSource = "Official running Antigravity local service";
-        foreach (string error in new[] { "sign_in_required", "local_session_unavailable" })
-        {
-            string cliGuidance = Antigravity(cliSource, error).Guidance;
-            Check(cliGuidance.Contains("run agy -p /usage", StringComparison.Ordinal) &&
-                cliGuidance.Contains("press Refresh", StringComparison.Ordinal) &&
-                !cliGuidance.Contains("desktop app", StringComparison.Ordinal),
-                "Stale Antigravity CLI " + error + " points to interactive CLI recovery");
-            string desktopGuidance = Antigravity(desktopSource, error).Guidance;
-            Check(desktopGuidance.Contains("Antigravity desktop app", StringComparison.Ordinal) &&
-                !desktopGuidance.Contains("agy", StringComparison.Ordinal),
-                "Antigravity desktop " + error + " stays with desktop recovery");
-        }
-        Check(Antigravity(cliSource, "antigravity_cli_failed").Guidance.Contains("run agy -p /usage", StringComparison.Ordinal),
-            "Failed CLI reads retain the CLI recovery command");
+        Check(Antigravity(cliSource, "sign_in_required").Guidance.Contains("Choose Sign in", StringComparison.Ordinal),
+            "Sign-in opens the official CLI");
+        Check(Antigravity(desktopSource, "antigravity_source_retired").Guidance.Contains("Saved account reading", StringComparison.Ordinal),
+            "An archived reading explains how to follow the current session");
+        Check(Antigravity(cliSource, "antigravity_trust_required").Guidance.Contains("trust screen", StringComparison.Ordinal),
+            "A workspace prompt gets distinct recovery guidance");
         Check(Antigravity(cliSource, "antigravity_cli_auth_unsupported").Guidance.Contains("custom provider", StringComparison.Ordinal) &&
             Antigravity(cliSource, "antigravity_cli_auth_unsupported").Guidance.Contains("API key", StringComparison.Ordinal),
             "Unsupported Antigravity auth mode points to configuration recovery");
@@ -498,11 +491,11 @@ internal static class Program
             Field<DispatcherTimer>(window, "_timer").Stop();
             await Call(window, "PollAsync");
             var signInButtons = Field<Dictionary<string, Button>>(window, "_signInButtons");
-            Check((string)signInButtons["antigravity"].Content == "Open desktop app", "Antigravity action identifies the desktop client");
+            Check((string)signInButtons["antigravity"].Content == "Sign in", "Antigravity offers CLI sign-in");
             var body = (StackPanel)((ScrollViewer)((DockPanel)window.Content).Children.OfType<ScrollViewer>().Single()).Content;
             static string Inline(TextBlock block) => string.Concat(block.Inlines.OfType<System.Windows.Documents.Run>().Select(run => run.Text));
-            Check(body.Children.OfType<TextBlock>().Any(block => Inline(block).Contains("reads quota while the desktop app is closed", StringComparison.Ordinal) &&
-                Inline(block).Contains("Open desktop app doesn't sign in the CLI", StringComparison.Ordinal) && block.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any()),
+            Check(body.Children.OfType<TextBlock>().Any(block => Inline(block).Contains("reads the current CLI session", StringComparison.Ordinal) &&
+                Inline(block).Contains("Sign in to renew its login", StringComparison.Ordinal) && block.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any()),
                 "Settings keeps a one-line Antigravity hint with a link instead of a long paragraph");
             Check(body.Children.OfType<TextBlock>().Any(block => Inline(block).Contains("Claude desktop app or website alone isn't enough", StringComparison.Ordinal) &&
                 block.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(link => link.NavigateUri?.Fragment == "#anthropic-claude")),
@@ -685,8 +678,8 @@ internal static class Program
             Check(handler.LastPath == "/api/connections/start" && JsonNode.Parse(handler.LastBody!)!["provider"]!.GetValue<string>() == "codex", "Official sign-in retains the selected provider");
             await Call(window, "StartConnectionAsync", "antigravity");
             Check(handler.LastPath == "/api/connections/start" && JsonNode.Parse(handler.LastBody!)!["provider"]!.GetValue<string>() == "antigravity" &&
-                Field<TextBlock>(window, "_message").Text.Contains("Opening Antigravity desktop app", StringComparison.Ordinal),
-                "Antigravity action requests the desktop client and does not claim CLI sign-in");
+                Field<TextBlock>(window, "_message").Text.Contains("Opening the official Antigravity CLI", StringComparison.Ordinal),
+                "Antigravity action starts official CLI sign-in");
             await Call(window, "RemoveAsync", "b");
             Check(handler.LastPath == "/api/accounts/remove" && JsonNode.Parse(handler.LastBody!)!["accountId"]!.GetValue<string>() == "b", "Account removal retains its stable identity");
             await Call(window, "RestoreAsync");
@@ -961,12 +954,12 @@ internal static class Program
             return Parse(sample.ToJsonString())[0];
         }
         AccountProblem? Problem(string provider, string error, string source = "Synthetic official client") => Account(provider, error, source).Problem;
-        const string cli = "Official Antigravity CLI /usage (desktop app not required)";
+        const string cli = "Official Antigravity CLI interactive /usage";
         const string desktop = "Official running Antigravity local service";
-        foreach (string error in new[] { "sign_in_required", "local_session_unavailable", "antigravity_cli_failed" })
-            Check(Problem("antigravity", error, cli)?.Action == "copy-agy", "Antigravity CLI " + error + " points to agy, never the desktop app or Sign in");
-        Check(Problem("antigravity", "local_session_unavailable", desktop)?.Action == "open-desktop" &&
-            Problem("antigravity", "sign_in_required", desktop)?.Action == "open-desktop", "Antigravity desktop problems open the desktop app");
+        Check(Problem("antigravity", "sign_in_required", cli)?.Action == "sign-in", "Expired CLI session offers official sign-in");
+        Check(Problem("antigravity", "antigravity_cli_failed", cli)?.Action == null &&
+            Problem("antigravity", "antigravity_source_retired", desktop)?.Action == null,
+            "Read failures and retired sources do not request login");
         Check(Problem("antigravity", "antigravity_cli_unavailable", desktop)?.Action == "install-cli", "A missing CLI offers the confirmed installer");
         Check(Problem("codex", "sign_in_required")?.Action == "sign-in" && Problem("copilot", "local_session_unavailable")?.Action == "sign-in",
             "Official-client sign-in problems offer Sign in");

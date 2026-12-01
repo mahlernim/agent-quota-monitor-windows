@@ -507,10 +507,6 @@ public sealed class App : Application
                 try { installer.Start(); main.ShowNotice("The official installer opened in PowerShell. Follow that window, then return here."); }
                 catch (Exception) { main.ShowNotice("PowerShell couldn't be started. Run the install command shown in the confirmation yourself."); }
                 return;
-            case "copy-agy":
-                try { Clipboard.SetText("agy -p /usage"); main.ShowNotice("Copied agy -p /usage. Run it in a terminal and sign in if asked."); }
-                catch (System.Runtime.InteropServices.ExternalException) { main.ShowNotice("The clipboard is busy. Run agy -p /usage in a terminal."); }
-                return;
             case "check-updates":
                 if (updates is null) return;
                 await updates.Check(true);
@@ -518,9 +514,6 @@ public sealed class App : Application
                 return;
             case "retry":
                 await ActionPost("/api/wake", new { }, "Retrying accounts that couldn't connect. Provider cooldowns still apply.");
-                return;
-            case "open-desktop":
-                await ActionPost("/api/connections/start", new { provider = "antigravity" }, "Opening the Antigravity desktop app.");
                 return;
             case "sign-in":
                 await ActionPost("/api/connections/start", new { provider = account.Provider, accountId = account.Id },

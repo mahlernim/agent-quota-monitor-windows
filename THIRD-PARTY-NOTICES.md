@@ -1,10 +1,12 @@
 # Third-party notices
 
-The quota backend uses Python standard-library modules, and the native application uses WPF. Pillow (HPND) generates the application icon during the build. No dependency binaries are distributed in this source repository.
+The quota backend uses Python, pywinpty, pyte, and wcwidth, and the native application uses WPF. Pillow (HPND) generates the application icon during the build. No dependency binaries are distributed in this source repository.
 
-Windows downloads bundle the .NET Windows Desktop runtime and Python backend. Microsoft runtime notices are included under `licenses/dotnet/`. Python, Pillow, and PyInstaller notices are included under `licenses/`, including PyInstaller's bootloader notice. Build dependencies are pinned in `requirements-build.txt`.
+Windows downloads bundle the .NET Windows Desktop runtime and Python backend. Microsoft runtime notices are included under `licenses/dotnet/`. Python, Pillow, PyInstaller, pywinpty, pyte, and wcwidth notices are included under `licenses/`, including PyInstaller's bootloader notice. Build dependencies are pinned in `requirements-build.txt`.
 
 The native application embeds one Lucide icon outline as vector path data. Its notice is reproduced below.
+
+The packaged backend ships the unmodified pyte terminal emulator as replaceable Python source in `backend/_internal/pyte/`. Its LGPLv3 license, the GPLv3 text, and notices for the winpty and Microsoft Terminal components of pywinpty are included in `licenses/`.
 
 The following projects were used as references. Their applicable notices are reproduced below.
 

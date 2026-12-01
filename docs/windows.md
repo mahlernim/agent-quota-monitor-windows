@@ -18,7 +18,7 @@ Open **Settings** (the gear icon) and select only the providers you use. Changes
 
 - **Codex and Claude.** **Sign in** launches the official client's sign-in. If a client is missing, **Install Codex** or **Install Claude Code** shows the official install command and runs it in a visible PowerShell window after you confirm. The clients manage their own authentication and session renewal. If a session lapses, follow the account banner to sign in or open the official client. Claude's **Sign in** works without sending a message.
 - **Claude specifically.** The monitor reads the sign-in saved by Claude Code, the command-line tool. The Claude desktop app or claude.ai alone isn't enough. Claude Code needs a Pro, Max, Team, or Enterprise plan. **Sign in** opens a Claude Code window next to the browser. If the browser shows a code instead of returning, paste it into that window.
-- **Antigravity.** The official Antigravity CLI (`agy`) lets the monitor read quota while the desktop app is closed. When `agy` is missing, **Install CLI** shows Google's exact install command, `irm https://antigravity.google/cli/install.ps1 | iex`, and runs it in a visible PowerShell window only after you confirm. That window then runs `agy -p /usage` so you can sign in. You can also follow the [official instructions](https://antigravity.google/docs/cli/install) yourself. **Open desktop app** opens the Antigravity desktop app, which can supply readings while it runs. Gemini CLI does not report Antigravity quota. API-key mode is not supported.
+- **Antigravity.** Install the official CLI and sign in with your personal Google subscription. AQM reads the built-in quota panel in a background terminal. [Google’s installation guide](https://antigravity.google/docs/cli/install)
 - **Copilot.** Needs a one-time setup. **Set up Copilot** lists its steps, then installs any missing official tools with winget and the Copilot SDK in a visible window. **Connect** then links the account the GitHub CLI is signed in to. **Sign in** changes the account. See the [Copilot setup guide](https://github.com/mahlernim/agent-quota-monitor-windows/blob/main/docs/copilot-setup.md).
 
 ### Claude quota reads
@@ -35,7 +35,7 @@ Claude window activation requires explicit confirmation from the quota source th
 
 ### Antigravity sources and account identity
 
-The monitor displays one Antigravity source at a time. CLI is preferred. A fresh desktop reading replaces the CLI card during a CLI failure, and CLI returns when it recovers. If the desktop source is also unavailable, only the CLI error card remains. Each source retains its own identity and saved pins. Provider cooldowns and hidden-account choices are respected.
+The current CLI session has its own card. Pins on this card follow the active CLI session when you change accounts. Earlier account-specific readings and pins retain their original identity and stay stale. To follow the current session on the floating monitor or tray, select its rings. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
 
 An Antigravity window explicitly reported as **Disabled** keeps its ring and saved pin. If a fresh weekly reading in the same account and model group confirms 0% remaining, its disabled five-hour ring shows **0%** and its tooltip explains **0% available · Weekly limit reached**. Any countdown is labeled **Weekly reset**, with no five-hour pace ring. This describes baseline quota only. AI Credit overages may still allow use. Otherwise, Disabled shows no percentage or countdown. It returns to its normal display when the provider reports an active window.
 
@@ -68,8 +68,8 @@ In Settings, each account takes one row. **Details** shows the last and next rea
 
 A gray ring with a **stale** badge preserves the last value that could be read. It does not mean zero, and a missing window never means unlimited. A value read before its window reset is shown as unknown until a new reading arrives. A banner under the account explains the cause and offers one action.
 
-- **Antigravity CLI missing and desktop app closed.** Use **Install CLI**, or open the desktop app.
-- **Antigravity CLI needs sign-in.** **Copy command**, then run `agy -p /usage` in a terminal.
+- **Antigravity CLI missing.** Use **Install CLI** in Settings.
+- **Antigravity CLI needs sign-in.** Choose **Sign in**, complete the CLI login, then press **Refresh**.
 - **Codex didn't accept the session.** Open Codex, or use **Sign in**.
 - **Claude Code session expired.** Choose **Sign in** on the account banner or in Settings and complete the browser login. No message is needed, even when your five-hour quota is exhausted. Signing in does not reset your quota. The monitor resumes by itself.
 - **Claude Code needs sign-in.** Claude Code reports that it is signed out. Choose **Sign in**. The monitor reads again as soon as Claude Code saves the new session.
@@ -94,7 +94,7 @@ While activation is off, a quiet reminder may appear in the visible main window 
 
 Activation is off by default. Existing on/off choices, account selections, and attempt history are preserved across updates. Earlier 60- or 120-minute waits become 30 minutes. New accounts and windows remain unselected.
 
-Supported choices include Codex weekly, direct Claude five-hour and weekly, Antigravity Gemini and Claude/GPT five-hour and weekly, and Antigravity Argon weekly. One prompt may start both windows in a group. Antigravity groups remain separate.
+Activation supports Codex weekly and direct Claude five-hour and weekly windows. Antigravity activation stays paused because the CLI header supplies a display email without a stable Google account ID.
 
 Selected windows show a short status. Hover a choice for more detail if it is unavailable or waiting. Running windows, stale readings, unknown resets, and exhausted allowance do not trigger activation. An uncertain delivery is never automatically retried. Turning activation off stops future prompts but cannot undo one already sent.
 

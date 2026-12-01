@@ -24,7 +24,9 @@ try {
     & $sdk publish native/AgentQuotaMonitor.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -o $bundle --nologo
     if ($LASTEXITCODE) { throw 'WPF build failed.' }
     & $python -m PyInstaller --clean --windowed --onedir --noupx --name quota-backend `
-        --paths $PSScriptRoot --distpath (Join-Path $destination 'reader') --workpath build/backend --specpath build `
+        --paths $PSScriptRoot --additional-hooks-dir (Join-Path $PSScriptRoot 'packaging/hooks') `
+        --distpath (Join-Path $destination 'reader') --workpath build/backend --specpath build `
+        --collect-binaries winpty --add-binary "${PSScriptRoot}/.venv-build/Lib/site-packages/winpty/OpenConsole.exe:winpty" `
         --add-data "${PSScriptRoot}/quota/copilot_bridge.mjs:quota" `
         --add-data "${PSScriptRoot}/quota/copilot_bridge_data.mjs:quota" (Join-Path $PSScriptRoot 'packaging/backend_entry.py')
     if ($LASTEXITCODE) { throw 'Reader build failed.' }

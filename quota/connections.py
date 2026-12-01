@@ -17,6 +17,7 @@ MAX_CLAUDE_CANDIDATES = 16
 MAX_CLAUDE_DISCOVERY_FILES = 128
 WAITING = {
     'copilot': 'Follow the GitHub CLI sign-in window and browser. The monitor verifies the quota afterward.',
+    'antigravity': 'Complete sign-in in the Antigravity CLI window, then exit agy or press Refresh in AQM.',
     'claude': 'Complete sign-in in the browser. If it shows a code instead of returning, paste the code into the Claude Code window.',
 }
 CODEX_EARLY_EXIT = ('The Codex client exited before sign-in could start. Try updating the CLI with '
@@ -113,8 +114,12 @@ def client_command(provider):
         executable = shutil.which('gh.exe') or shutil.which('gh')
         return [executable, 'auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web'] if executable else None
     if provider == 'antigravity':
-        candidates = [local / 'Programs/Antigravity/Antigravity.exe'] if local else []
-        args = []
+        from .antigravity_cli import command
+        from .providers import ReadError
+        try:
+            return command()
+        except ReadError:
+            return None
     elif provider == 'codex':
         # The official standalone installer uses this per-user folder by default.
         candidates = [local / 'Programs/OpenAI/Codex/bin/codex.exe'] if local else []
@@ -149,7 +154,7 @@ def antigravity_cli_installed():
 
 
 # Clients whose sign-in may need the user to read or type in their own console.
-VISIBLE_SIGN_IN = ('gh.exe', 'gh', 'claude.exe', 'claude')
+VISIBLE_SIGN_IN = ('gh.exe', 'gh', 'claude.exe', 'claude', 'agy.exe')
 
 
 def launch(command):
@@ -222,7 +227,7 @@ class Connections:
                             expectedLabel=target['label'] if target else None,
                             state='starting', startedAt=now, deadline=now+600, verify=verify,
                             message='Linking the account the GitHub CLI is signed in to…' if verify
-                            else 'Opening Antigravity desktop app…' if provider == 'antigravity' else 'Opening the official client…')
+                            else 'Opening the official client...')
             self.worker = threading.Thread(target=self._run, args=(command, copy.deepcopy(self.job), self.stop), daemon=True)
             self.worker.start()
             return copy.deepcopy(self.job)
@@ -237,7 +242,7 @@ class Connections:
             if not self.job or self.job['id'] != job_id:
                 raise ValueError('Connection has already changed.')
             self.stop.set()
-            message = 'Stopped waiting. An opened Antigravity desktop app stays open. Existing sign-ins are preserved.' if self.job['provider'] == 'antigravity' else 'Stopped waiting. Existing sign-ins are preserved. You can close the authorization tab.'
+            message = 'Stopped waiting. Existing sign-ins are preserved. You can close the authorization tab.'
             self._set(job_id, 'cancelled', message)
 
     def _verify(self, job):
@@ -283,25 +288,23 @@ class Connections:
                         break
                 return
             process = self.launcher(command)
-            desktop = job['provider'] == 'antigravity'
             rediscovered = False
             with self.lock:
                 self.process = process
-            if desktop:
-                self.monitor.next_discovery = 0
-                self._set(job_id, 'opened', 'Antigravity desktop app opened. Complete sign-in there if needed, then press Refresh. CLI accounts use agy in a terminal.')
-                return
             self._set(job_id, 'waiting', WAITING.get(job['provider'], 'Complete sign-in in the browser opened by the official client. This renews that client’s session too.'))
             while not stop.wait(1):
                 if self.clock() >= job['deadline']:
                     self._set(job_id, 'timed_out', 'Connection timed out. Existing sign-ins are preserved. Retry when ready.')
                     break
                 status = process.poll()
+                if job['provider'] == 'antigravity' and status is None and self._verify(job):
+                    break
                 if status is not None:
                     if status != 0:
                         # Closing a visible sign-in console after it finished also exits non-zero.
                         self.monitor.next_discovery = 0
-                        self.monitor.refresh()
+                        if job['provider'] != 'antigravity':
+                            self.monitor.refresh()
                         if self._verify(job):
                             break
                         # Output is discarded because it can contain sign-in codes, so only timing is known.
@@ -319,14 +322,15 @@ class Connections:
                                 return
                         self.monitor.next_discovery = 0
                         rediscovered = True
+                        if job['provider'] == 'antigravity':
+                            self.monitor.refresh(manual=True)
                     self.monitor.refresh()
                     if self._verify(job):
                         break
         except Exception:
             self._set(job_id, 'failed', 'Could not complete the official-client connection. No credentials were copied or logged.')
         finally:
-            # Never close Antigravity, which may be the user's existing desktop session.
-            if process and job['provider'] != 'antigravity' and process.poll() is None:
+            if process and process.poll() is None:
                 process.terminate()
                 try:
                     process.wait(timeout=5)
