@@ -42,7 +42,6 @@ class AntigravityUpgradeTests(unittest.TestCase):
                 data['history'].append(dict(accountId=old_id, at=now, id='prior-attempt'))
                 journal.save(data)
 
-            saved_settings = settings.load()
             def start():
                 return Monitor(cache, settings_vault=settings, clock=lambda: now)
 
@@ -64,11 +63,19 @@ class AntigravityUpgradeTests(unittest.TestCase):
                 monitor.refresh(manual=True)
                 self.assertEqual(transport.call_count, 3)
             rows = {row['id']: row for row in monitor.snapshot()['accounts']}
-            self.assertEqual(rows[old_id]['status'], 'stale')
-            self.assertEqual(rows[old_id]['groups'], old['groups'])
+            self.assertNotIn(old_id, rows)
+            self.assertNotIn(old_id, cache.load())
             self.assertIn('two@example.test', rows[SESSION_ID]['label'])
             self.assertEqual(rows[SESSION_ID]['groups'][0]['buckets'][0]['remaining'], 87)
-            self.assertEqual(saved_settings, settings.load())
+            self.assertTrue(monitor.snapshot()['legacyAntigravityPins'])
+            self.assertEqual(settings.load()['desktopSelection'], ring)
+            self.assertEqual(rows[SESSION_ID]['label'], 'two@example.test')
+            monitor.resolve_legacy_pins(True)
+            moved = dict(ring, accountId=SESSION_ID)
+            self.assertEqual(settings.load()['desktopSelection'], moved)
+            self.assertEqual(settings.load()['desktopFloatingSelections'], [moved])
+            self.assertEqual(settings.load()['desktopOpacity'], 73)
+            self.assertFalse(start().snapshot()['legacyAntigravityPins'])
             Activation(monitor, journal, clock=lambda: now).tick()
             with journal.transaction() as data:
                 self.assertEqual(data['preferences']['accounts'], [key])

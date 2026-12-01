@@ -6,7 +6,7 @@ It uses your official clients' existing sign-ins and sends no model prompts to c
 
 [Visit the website](https://ahn-lab.org/agent-quota-monitor-windows/) for a quick tour and a visual guide to reading quota rings.
 
-**[Download the Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.0/agent-quota-monitor-windows-0.5.0-setup-win-x64.exe)** · [Portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.0/agent-quota-monitor-windows-0.5.0-win-x64.zip) · [Release notes](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.0)
+**[Download the Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.1/agent-quota-monitor-windows-0.5.1-setup-win-x64.exe)** · [Portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.1/agent-quota-monitor-windows-0.5.1-win-x64.zip) · [Release notes](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.1)
 
 ![Main window with grouped quota rings](docs/images/main-window.png)
 
@@ -43,7 +43,7 @@ It uses your official clients' existing sign-ins and sends no model prompts to c
 
 For Windows 10 or 11 on x64. Python and .NET runtimes are bundled. You need an eligible account and the official coding client for each provider you enable.
 
-1. Download and run the [Windows x64 installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.0/agent-quota-monitor-windows-0.5.0-setup-win-x64.exe). No administrator rights are needed.
+1. Download and run the [Windows x64 installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.1/agent-quota-monitor-windows-0.5.1-setup-win-x64.exe). No administrator rights are needed.
 2. Open **Agent Quota Monitor** from the Start menu.
 3. Open **Settings** (the gear icon) and tick the providers you use. Changes save right away.
 4. Follow the account's setup or sign-in button if needed. Once a reading appears, click a ring to put it in the tray and click its pin to add it to the floating monitor.
@@ -99,7 +99,7 @@ AQM opens the official Antigravity CLI in a background terminal and reads its bu
 
 For enabled Antigravity monitoring, **Settings → CLI updates** checks for newer CLI releases. **Update** runs the official `agy update` command after confirmation for the standard native installation. Finish active CLI work first. The update keeps your normal settings and plugins. After it finishes, check CLI updates again to verify the version.
 
-The current CLI session has its own card. Pins on this card follow the active CLI session when you change accounts. Earlier account-specific readings and pins retain their original identity and stay stale. To follow the current session on the floating monitor or tray, select its rings. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
+The Antigravity card shows the email reported by the CLI. Its tray and floating rings follow the signed-in CLI account. If you have pins from an earlier account card, choose **Move matching pins** after a live reading or **Discard old pins**. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
 
 ### Accounts stay separate
 
