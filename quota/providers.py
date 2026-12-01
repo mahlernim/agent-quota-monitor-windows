@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 import socket
 import ssl
-import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -13,7 +12,6 @@ from . import model
 from .retry import MAX_TIMESTAMP, delay_seconds
 
 HOME = Path.home()
-ROOT = Path(__file__).resolve().parents[1]
 # Windows socket errors for a network that is down or unreachable.
 UNREACHABLE = frozenset((10050, 10051, 10065))
 
@@ -246,114 +244,6 @@ def claude_legacy_account():
     return result
 
 
-def powershell(script):
-    try:
-        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-                                capture_output=True, encoding='utf-8', errors='replace', timeout=18,
-                                cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
-        if result.returncode:
-            raise ReadError('local_discovery_failed')
-        return result.stdout
-    except (OSError, subprocess.TimeoutExpired):
-        raise ReadError('local_discovery_failed') from None
-
-
 def antigravity_accounts():
     from .antigravity_cli import cli_account
-    try:
-        return [cli_account()]
-    except ReadError as err:
-        cli_error = err
-    except (OSError, ValueError):
-        cli_error = ReadError('antigravity_cli_failed')
-    rows = antigravity_desktop_accounts()
-    if not rows:
-        # Without a desktop fallback, the CLI result explains the missing card.
-        raise cli_error
-    return rows
-
-
-LANGUAGE_SERVERS = frozenset(('language_server.exe', 'language_server_windows_x64.exe'))
-
-
-def process_names():
-    """Return running executable names only, or None when Windows cannot list them."""
-    if os.name != 'nt':
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD), ('th32ProcessID', wintypes.DWORD),
-                    ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wintypes.DWORD),
-                    ('cntThreads', wintypes.DWORD), ('th32ParentProcessID', wintypes.DWORD),
-                    ('pcPriClassBase', ctypes.c_long), ('dwFlags', wintypes.DWORD), ('szExeFile', ctypes.c_wchar * 260)]
-    try:
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-        kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(Entry)]
-        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)
-        if snapshot is None or snapshot == ctypes.c_void_p(-1).value:
-            return None
-        names = set()
-        try:
-            entry = Entry()
-            entry.dwSize = ctypes.sizeof(Entry)
-            found = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
-            while found:
-                names.add(entry.szExeFile.lower())
-                found = kernel.Process32NextW(snapshot, ctypes.byref(entry))
-        finally:
-            kernel.CloseHandle(snapshot)
-        return names
-    except (OSError, AttributeError):
-        return None
-
-
-def antigravity_desktop_accounts():
-    names = process_names()
-    if names is not None and not names & LANGUAGE_SERVERS:
-        # Skip the slower command-line lookup while no language server is running.
-        return []
-    # Process command lines contain a local RPC secret. They never leave this function.
-    script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; @(Get-CimInstance Win32_Process -Filter \"Name='language_server.exe' OR Name='language_server_windows_x64.exe'\" | Select-Object ProcessId,CommandLine) | ConvertTo-Json -Compress"
-    rows = json.loads(powershell(script) or '[]')
-    if isinstance(rows, dict):
-        rows = [rows]
-    result = []
-    for row in rows:
-        command = row.get('CommandLine') or ''
-        flags = {m[0]: next(v for v in m[1:] if v) for m in re.findall(r'--(\w+)(?:=|\s+)(?:"([^"]+)"|\'([^\']+)\'|([^\s]+))', command)}
-        directory = flags.get('app_data_dir', '')
-        if 'antigravity' not in directory.lower() or not flags.get('csrf_token'):
-            continue
-        pid = int(row['ProcessId'])
-        ports = powershell(f'Get-NetTCPConnection -State Listen -OwningProcess {pid} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort').split()
-        for port in set(ports):
-            base = f'http://127.0.0.1:{int(port)}/exa.language_server_pb.LanguageServerService/'
-            headers = {'X-Codeium-Csrf-Token': flags['csrf_token'], 'Connect-Protocol-Version': '1'}
-            body = {'metadata': {'ideName': 'antigravity', 'extensionName': 'antigravity', 'locale': 'en'}}
-            try:
-                status = request(base + 'GetUserStatus', headers, body).get('userStatus') or {}
-                email = status.get('email')
-                if not email:
-                    continue
-            except ReadError:
-                continue
-            # No provider subject in this RPC. Keep independent sources separate.
-            subject = os.path.normcase(directory) + '\n' + email
-            def read(base=base, headers=headers, body=body, email=email):
-                before = request(base + 'GetUserStatus', headers, body).get('userStatus') or {}
-                if before.get('email') != email:
-                    raise ReadError('identity_changed')
-                raw = request(base + 'RetrieveUserQuotaSummary', headers, body)
-                after = request(base + 'GetUserStatus', headers, body).get('userStatus') or {}
-                if after.get('email') != email:
-                    raise ReadError('identity_changed')
-                return model.antigravity(raw), email
-            result.append(account('antigravity', subject, email, 'Official running Antigravity local service', read,
-                                  'Local session identity only; provider account ID unreported'))
-            break
-    return result
+    return [cli_account()]

@@ -235,7 +235,7 @@ public sealed class AccountsWindow : Window
             check.Click += async (_, _) => await SaveProvidersAsync();
             _providerChecks[provider] = check;
             row.Children.Add(check);
-            var signIn = Ui.Apply(new Button { Content = provider == "antigravity" ? "Open desktop app" : "Sign in", Tag = provider, MinWidth = 88, IsEnabled = false });
+            var signIn = Ui.Apply(new Button { Content = "Sign in", Tag = provider, MinWidth = 88, IsEnabled = false });
             signIn.Click += async (_, _) => await StartConnectionAsync(provider);
             DockPanel.SetDock(signIn, Dock.Right);
             row.Children.Add(signIn);
@@ -268,7 +268,7 @@ public sealed class AccountsWindow : Window
         body.Children.Add(new Expander { Header = "CLI updates", Content = _cliUpdates, IsExpanded = true, Margin = new Thickness(0, 6, 0, 6) });
         body.Children.Add(Hint("Claude: the monitor reads the sign-in saved by Claude Code, the command-line tool. The Claude desktop app or website alone isn't enough.",
             Readme + "anthropic-claude"));
-        body.Children.Add(Hint("Antigravity: the CLI (agy) reads quota while the desktop app is closed. Open desktop app doesn't sign in the CLI.",
+        body.Children.Add(Hint("Antigravity reads the current CLI session. Choose Sign in to renew its login and Refresh to resume monitoring.",
             Readme + "google-antigravity"));
         body.Children.Add(Hint("Copilot needs a one-time setup. Set up Copilot installs the official tools after you confirm.", "https://github.com/mahlernim/agent-quota-monitor-windows/blob/main/docs/copilot-setup.md"));
 
@@ -439,6 +439,8 @@ public sealed class AccountsWindow : Window
             // Offer the install only when the reader positively reports that agy is missing.
             _installCli.Visibility = clients.TryGetProperty("antigravityCli", out JsonElement cli) && cli.ValueKind == JsonValueKind.False
                 ? Visibility.Visible : Visibility.Collapsed;
+            _signInButtons["antigravity"].Visibility = _installCli.Visibility == Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
         }
 
         _job.Text = "";
@@ -753,7 +755,7 @@ public sealed class AccountsWindow : Window
 
     private async Task StartConnectionAsync(string provider) =>
         await PostAsync("/api/connections/start", new { provider },
-            provider == "antigravity" ? "Opening Antigravity desktop app. CLI accounts sign in through agy in a terminal." : "Official sign-in started.");
+            provider == "antigravity" ? "Opening the official Antigravity CLI. Complete sign-in and press Refresh." : "Official sign-in started.");
 
     private void InstallClient(OfficialInstall installer, string next)
     {

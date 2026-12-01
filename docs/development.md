@@ -10,13 +10,14 @@ For development, prepare the backend Python environment and the build tools, the
 
 ```powershell
 python -m venv .venv-desktop
+.\.venv-desktop\Scripts\python.exe -m pip install -r requirements-runtime.txt
 python -m venv .venv-build
 .\.venv-build\Scripts\python.exe -m pip install -r requirements-build.txt
 .\.venv-build\Scripts\python.exe packaging/make_icon.py
 .\Start-Windows.ps1
 ```
 
-The backend uses Python's standard library. Its development environment must be named `.venv-desktop` for the WPF launcher to find it. Pillow generates the application icon during the build.
+The Antigravity reader uses pywinpty and pyte to read the official CLI display. Its development environment must be named `.venv-desktop` for the WPF launcher to find it. Pillow generates the application icon during the build.
 
 ## Validate
 

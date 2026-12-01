@@ -47,7 +47,7 @@ def handler(monitor, port, connections=None, version='development', activation=N
 
     def manual_refresh():
         try:
-            monitor.refresh()
+            monitor.refresh(manual=True)
             state = 'complete'
         except Exception:
             state = 'failed'

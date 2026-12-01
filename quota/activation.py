@@ -179,12 +179,21 @@ class Activation:
         ids = payload.get('accounts')
         if ids is not None:
             known = {t['activationKey'] for a in self.monitor.snapshot()['accounts'] for t in targets(a)}
-            if not isinstance(ids, list) or len(ids)>100 or any(not isinstance(i, str) or i not in known for i in ids) or len(ids)!=len(set(ids)):
+            if not isinstance(ids, list) or len(ids)>100 or any(not isinstance(i, str) for i in ids) or len(ids)!=len(set(ids)):
                 raise ValueError('Select known account windows')
         if 'dismiss' in payload and payload['dismiss'] not in ('later', 'never', 'shown'):
             raise ValueError('Invalid dismissal')
         with self.journal.transaction() as data:
             prefs = data['preferences']
+            if ids is not None:
+                # Editing another provider must not erase a hidden archived
+                # Antigravity selection that this version cannot verify or run.
+                archived = [key for key in prefs['accounts'] if key.startswith('antigravity-') and key not in known]
+                if set(ids) - known - set(archived):
+                    raise ValueError('Select known account windows')
+                payload = dict(payload, accounts=[*ids, *(key for key in archived if key not in ids)])
+                if len(payload['accounts']) > 100:
+                    raise ValueError('Too many saved activation selections')
             reset_suggestions = payload.get('suggestions') is True and not prefs['suggestions']
             prefs.update({k: v for k, v in payload.items() if k != 'dismiss'})
             prefs.update(idleMinutes=30)
@@ -282,12 +291,12 @@ class Activation:
                             if receipt.get('id') == attempt['id'] and receipt.get('window') == attempt['window']:
                                 receipt.update(attempt)
                         dirty = True
-                supported, reason = self.capabilities[row['provider']]
+                supported, reason = self.capabilities.get(row['provider'], (False, 'Waiting for a capability check.'))
                 supported = supported and obs['state'] != 'unsupported'
                 states = {'inactive':'Waiting for the inactivity delay.', 'running':'Window is already running.',
                           'stale':'Waiting for fresh provider readings.', 'billing_unknown':'Extra usage must be off and reported by the provider.',
                           'unavailable':'Subscription allowance is unavailable.', 'unknown':'Window state is not established.', 'unsupported':'Activation is not supported for this source.', 'full_deadline':'Waiting for a second fresh reading to distinguish an idle window.'}
-                status = states.get(obs['state'], reason)
+                status = states.get(obs['state'], reason) if supported or row['provider'] != 'antigravity' else reason
                 eligible = supported and obs['state']=='inactive' and obs.get('count',0)>=2
                 waited = max(0, obs.get('last',now)-obs.get('since',now))
                 if attempt:

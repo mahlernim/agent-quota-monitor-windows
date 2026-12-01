@@ -1,0 +1,240 @@
+"""Read the displayed quota panel in a single, short-lived official CLI session."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from . import model
+from .providers import ReadError
+
+
+_GROUPS = {
+    'GEMINI MODELS': ('gemini', 'Gemini Models'),
+    'GEMINI 4 ARGON': ('gemini-argon', 'Gemini 4 Argon'),
+    'CLAUDE AND GPT MODELS': ('claude-gpt', 'Claude and GPT models'),
+}
+_WINDOWS = {
+    'Weekly Limit Remaining': ('weekly', 604800),
+    'Five Hour Limit Remaining': ('5h', 18000),
+    'Gemini 4 Argon Weekly Limit': ('weekly', 604800),
+}
+_EMAIL = re.compile(r"[^\s()<>@]+@[^\s()<>@]+\.[^\s()<>@]+")
+_TITLE = 'Models & Quota'
+_FOOTER = 'esc close'
+_TIMEOUT = 24
+
+
+def _banner(rows):
+    for index, line in enumerate(rows[:8]):
+        if re.search(r'\bAntigravity CLI \d+\.\d+\.\d+\s*$', line):
+            return index
+    return None
+
+
+def _header(rows):
+    index = _banner(rows)
+    if index is None or index + 1 >= len(rows):
+        return None
+    # Only the account row of the official banner can supply the label.
+    row = rows[index + 1].strip(' ▄▀█')
+    match = re.fullmatch(r'([^ ()]+)(?: \([^()]+\))?', row)
+    if match and _EMAIL.fullmatch(match[1]):
+        return match[1]
+    return None
+
+
+def _screen_error(rows):
+    body = '\n'.join(rows).lower()
+    if any(s in body for s in ('trust this folder', 'trust this workspace', 'trust the files',
+                               'do you trust', 'trust folder')):
+        return 'antigravity_trust_required'
+    if any(s in body for s in ('sign in with google', 'sign in to continue', 'sign in to antigravity',
+                               'continue with google', 'sign in using', 'open the following url',
+                               'waiting for authentication', 'authentication required', 'login required',
+                               'sign in to your', 'log in to', 'not signed in')):
+        return 'sign_in_required'
+    if 'choose your color scheme' in body or 'terms of service & data use' in body:
+        return 'antigravity_setup_required'
+    return None
+
+
+def _reset(line, now):
+    if line == 'Quota available':
+        return None
+    parts = re.fullmatch(r'Refreshes in ((?:\d+[dhms] ?)+)', line)
+    if not parts:
+        raise ReadError('schema_changed')
+    components = parts[1].split()
+    duration = 0
+    previous = -1
+    for component in components:
+        if not re.fullmatch(r'\d{1,6}[dhms]', component):
+            raise ReadError('schema_changed')
+        index = 'dhms'.index(component[-1])
+        if index <= previous:
+            raise ReadError('schema_changed')
+        previous = index
+        duration += int(component[:-1]) * (86400, 3600, 60, 1)[index]
+    return now + duration
+
+
+def parse_panel(rows, now, email):
+    """Require both ends of the panel so a clipped bucket cannot disappear silently."""
+    try:
+        start = next(i for i, line in enumerate(rows) if line.strip(' └│') == _TITLE) + 1
+        end = next(i for i in range(start, len(rows)) if rows[i].lstrip(' │').startswith('Within each group,'))
+    except StopIteration:
+        raise ReadError('schema_changed') from None
+    if not any(_FOOTER in row.lower() for row in rows[end:]):
+        raise ReadError('schema_changed')
+    lines = [row.strip() for row in rows[start:end] if row.strip()]
+    groups = []
+    group = None
+    consumed = set()
+    seen = set()
+    for i, line in enumerate(lines):
+        if i in consumed:
+            continue
+        if line.startswith('Account:') and email is not None and line[8:].strip() != email:
+            raise ReadError('identity_changed')
+        if line.isupper() and line != 'DISABLED':
+            group = None
+            if line in _GROUPS:
+                if line in seen:
+                    raise ReadError('schema_changed')
+                seen.add(line)
+                key, name = _GROUPS[line]
+                group = dict(id=key, label=name, buckets=[])
+                groups.append(group)
+            continue
+        if group is None or line.startswith('Models within this group:'):
+            continue
+        if line not in _WINDOWS:
+            raise ReadError('schema_changed')
+        key, duration = _WINDOWS[line]
+        if (group['id'] == 'gemini-argon') != (line == 'Gemini 4 Argon Weekly Limit'):
+            raise ReadError('schema_changed')
+        if any(bucket['id'] == key for bucket in group['buckets']) or i + 1 >= len(lines):
+            raise ReadError('schema_changed')
+        if lines[i + 1].lower() == 'disabled':
+            bucket = dict(model.bucket(key, line, None, duration), disabled=True)
+            consumed.add(i + 1)
+        else:
+            progress = re.fullmatch(r'\[[█░▓▒ =#-]+\]\s+(\d+(?:\.\d+)?)%', lines[i + 1])
+            if not progress or i + 2 >= len(lines):
+                raise ReadError('schema_changed')
+            remaining = model.percent(float(progress[1]))
+            if remaining is None:
+                raise ReadError('schema_changed')
+            reset = _reset(lines[i + 2], now)
+            bucket = model.bucket(key, line, remaining, duration, reset)
+            consumed.update((i + 1, i + 2))
+        group['buckets'].append(bucket)
+    if not groups or any(not g['buckets'] for g in groups):
+        raise ReadError('schema_changed')
+    return groups
+
+
+def _workspace():
+    # Only trust a neutral app-owned workspace, with no project customizations.
+    path = Path(os.environ['LOCALAPPDATA']) / 'QuotaDashboard' / 'quota-cli-workspace'
+    marker = path / '.git'
+    for part in (marker, *marker.parents):
+        if part.is_symlink() or part.is_junction():
+            raise ReadError('antigravity_trust_required')
+    marker.mkdir(parents=True, exist_ok=True)
+    if set(path.iterdir()) != {marker} or any(marker.iterdir()):
+        raise ReadError('antigravity_trust_required')
+    return str(path)
+
+
+def _inspect(terminal, display, stream, hide):
+    deadline = time.monotonic() + _TIMEOUT
+    stage = 'banner'
+    email = None
+    groups = None
+    total = 0
+    rows = []
+    previous_error = None
+    error_since = 0
+    while time.monotonic() < deadline:
+        output = terminal.read()
+        if output:
+            total += len(output)
+            if total > 2_000_000:
+                raise ReadError('response_too_large')
+            stream.feed(output)
+            rows = [line.strip() for line in display.display]
+        elif not terminal.isalive():
+            raise ReadError(previous_error or 'antigravity_cli_failed')
+        else:
+            time.sleep(.04)
+        error = _screen_error(rows)
+        if error != previous_error:
+            previous_error, error_since = error, time.monotonic()
+        if error:
+            # A valid saved session can show sign-in briefly during startup.
+            if time.monotonic() - error_since >= 5:
+                raise ReadError(error)
+            continue
+        if not output:
+            continue
+        address = None if hide else _header(rows)
+        prompt = any(line.startswith('? for shortcuts') for line in rows)
+        if stage == 'banner' and _banner(rows) is not None and prompt:
+            email = address
+            terminal.write('/usage')
+            stage = 'command'
+        elif stage == 'command' and '> /usage' in rows and any(
+                re.fullmatch(r'>\s*/usage\s+View model quota usage', row, re.I) for row in rows):
+            # Never submit text unless the built-in command picker recognizes it.
+            terminal.write('\r')
+            stage = 'quota'
+        elif (stage == 'quota' and any(_FOOTER in row.lower() for row in rows)
+              and not any('loading quota' in row.lower() for row in rows)):
+            if address != email:
+                raise ReadError('identity_changed')
+            groups = parse_panel(rows, time.time(), email)
+            terminal.write('\x1b')
+            stage = 'closed'
+        elif stage == 'closed' and prompt and not any(_FOOTER in row.lower() for row in rows):
+            if email != address or _banner(rows) is None:
+                raise ReadError('identity_changed')
+            terminal.write('\x04')
+            return email, groups
+    raise ReadError(previous_error or 'antigravity_cli_timeout')
+
+
+def read_usage(executable):
+    """Return the displayed email (if visible) and quotas. No credential access."""
+    try:
+        import _winapi
+        from pyte import Screen, Stream
+        from winpty import Backend, PTY, WinptyError
+    except ImportError:
+        raise ReadError('antigravity_cli_failed') from None
+    try:
+        cwd = _workspace()
+        env = dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE='true')
+        settings = json.dumps({'trustedWorkspaces': [cwd]})
+        terminal = PTY(160, 120, backend=Backend.ConPTY)
+        terminal.spawn(executable, cmdline=' ' + subprocess.list2cmdline(['--settings', settings]),
+                       cwd=cwd, env='\0'.join(k + '=' + v for k, v in env.items()) + '\0')
+        # Keep a handle to our exact child throughout its lifetime.
+        synchronize_and_terminate = 0x00100000 | 0x0001
+        handle = _winapi.OpenProcess(synchronize_and_terminate, False, terminal.pid)
+        try:
+            screen = Screen(160, 120)
+            return _inspect(terminal, screen, Stream(screen),
+                            env.get('AGY_CLI_HIDE_ACCOUNT_INFO', '').lower() in ('1', 'true', 'yes', 'on'))
+        finally:
+            try:
+                if _winapi.WaitForSingleObject(handle, 500) == _winapi.WAIT_TIMEOUT:
+                    _winapi.TerminateProcess(handle, 0)
+                    _winapi.WaitForSingleObject(handle, 3000)
+            finally:
+                _winapi.CloseHandle(handle)
+    except (OSError, WinptyError, EOFError):
+        raise ReadError('antigravity_cli_failed') from None

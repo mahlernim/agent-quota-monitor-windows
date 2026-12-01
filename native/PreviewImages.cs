@@ -55,8 +55,8 @@ internal static class PreviewImages
                 accounts = new[] {
                     new { accountId = "claude|5h", stableAccountId = "claude-a", provider = "claude", label = "sample@example.test", displayLabel = "Claude · five-hour", supported = true, status = "Window is already running.", reason = "Synthetic quota reading" },
                     new { accountId = "claude|weekly", stableAccountId = "claude-a", provider = "claude", label = "sample@example.test", displayLabel = "Claude · weekly", supported = true, status = "Waiting for the inactivity delay.", reason = "Synthetic quota reading" },
-                    new { accountId = "agy|gemini|weekly", stableAccountId = "agy-a", provider = "antigravity", label = "sample@example.test", displayLabel = "Antigravity Gemini · weekly", supported = true, status = "Waiting for the inactivity delay.", reason = "Synthetic isolated subscription runner" },
-                    new { accountId = "agy|argon|weekly", stableAccountId = "agy-a", provider = "antigravity", label = "sample@example.test", displayLabel = "Antigravity Argon · weekly", supported = true, status = "Window is already running.", reason = "Synthetic isolated subscription runner" }
+                    new { accountId = "agy|gemini|weekly", stableAccountId = "agy-a", provider = "antigravity", label = "sample@example.test", displayLabel = "Antigravity Gemini · weekly", supported = false, status = "Activation paused.", reason = "The CLI does not report a stable account ID." },
+                    new { accountId = "agy|argon|weekly", stableAccountId = "agy-a", provider = "antigravity", label = "sample@example.test", displayLabel = "Antigravity Argon · weekly", supported = false, status = "Activation paused.", reason = "The CLI does not report a stable account ID." }
                 } } }));
             activation.Render(sample.RootElement);
             var host = new System.Windows.Controls.Border { Background = Brushes.White, Padding = new Thickness(16), Child = activation };
@@ -74,7 +74,7 @@ internal static class PreviewImages
             Provider = "antigravity", Account = "sample@example.test", Code = "CG", Group = "Claude and GPT models",
             Window = "5h", Status = "live", Disabled = true, Tooltip = "Sample data · Disabled by provider" };
         pins.Remove("CG7d"); pins.Add("CG5h");
-        accounts[2] = Sample("antigravity", "live", "", "Official Antigravity CLI /usage (desktop app not required)");
+        accounts[2] = Sample("antigravity", "live", "", "Official Antigravity CLI interactive /usage");
         main.SetData(rows, "CG5h", pins, accounts);
         Save((FrameworkElement)main.Content, 820, 430, Path.Combine(directory, "disabled-window.png"));
         floating.SetData(rows.FindAll(q => pins.Contains(q.Key)));

@@ -60,7 +60,7 @@ Enable only the providers you use. Existing official sessions are normally disco
 | --- | --- | --- |
 | OpenAI Codex | Codex app or CLI session | Settings, then **Sign in**, or **Install Codex** if it's missing |
 | Anthropic Claude (direct subscription) | Claude Code session | Settings, then **Sign in**, or **Install Claude Code** if it's missing |
-| Google Antigravity | Antigravity CLI (`agy`), or the running desktop app | Settings, then **Install CLI** or **Open desktop app** |
+| Google Antigravity | Antigravity CLI (`agy`) | Settings, then **Install CLI** |
 | GitHub Copilot (optional) | GitHub CLI and Copilot SDK | Settings, then **Set up Copilot** and **Connect**. See [Copilot setup](docs/copilot-setup.md) |
 
 A browser-only login may not create the session the monitor reads. Sign in through the official client instead.
@@ -89,17 +89,17 @@ Older clients, or clients whose version cannot be checked, retain the saved-sess
 
 ### Google Antigravity
 
-The official Antigravity CLI (`agy`) is the recommended source. It lets the monitor read quota even while the Antigravity desktop app is closed. Without it, Antigravity readings stop whenever the desktop app closes.
+AQM opens the official Antigravity CLI in a background terminal and reads its built-in `/usage` panel. The email shown by the CLI labels the current session. A valid saved Google sign-in is reused.
 
 - **Install CLI** appears in Settings when `agy` is missing. It first shows Google's exact install command, `irm https://antigravity.google/cli/install.ps1 | iex`, and runs nothing unless you confirm.
-- After you confirm, a visible PowerShell window runs that official installer, then `agy -p /usage`. Sign in through your browser if it opens. The monitor picks up the CLI within a minute.
+- After you confirm, a visible PowerShell window runs that official installer, then `agy -p /usage`. Sign in through your browser if it opens. After sign-in, press **Refresh**.
 - You can also install it yourself from the [official instructions](https://antigravity.google/docs/cli/install), run `agy -p /usage` once, and press **Refresh**.
 - Gemini CLI is a different product and does not report Antigravity subscription quota.
 - API-key and custom-provider modes are not supported for subscription monitoring.
 
 For enabled Antigravity monitoring, **Settings → CLI updates** checks for newer CLI releases. **Update** runs the official `agy update` command after confirmation for the standard native installation. Finish active CLI work first. The update keeps your normal settings and plugins. After it finishes, check CLI updates again to verify the version.
 
-The monitor displays one Antigravity source at a time. It prefers **CLI**, which works with the desktop app closed. If the CLI fails and the running desktop app supplies a fresh reading, only the desktop account is shown until the CLI recovers. If neither source can refresh, the CLI card keeps its last reading and error without adding an old desktop card. Each source retains its own account identity and saved pins. Provider cooldowns and hidden-account choices are respected.
+The current CLI session has its own card. Pins on this card follow the active CLI session when you change accounts. Earlier account-specific readings and pins retain their original identity and stay stale. To follow the current session on the floating monitor or tray, select its rings. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
 
 ### Accounts stay separate
 
@@ -121,7 +121,7 @@ Hover any ring for exact values, the reset time, pace, and, when something is wr
 
 An Antigravity window explicitly reported as **Disabled** keeps its ring and saved pin. If a fresh weekly reading in the same account and model group confirms 0% remaining, its disabled five-hour ring shows **0%** and its tooltip explains **0% available · Weekly limit reached**. Any countdown is labeled **Weekly reset**, with no five-hour pace ring. This describes baseline quota only. AI Credit overages may still allow use. Otherwise, Disabled shows no percentage or countdown. It returns to its normal display when the provider reports an active window.
 
-Gemini 4 Argon appears as a separate **Argon 7d** ring when reported by the Antigravity CLI. Its quota and reset stay separate from the other Gemini windows. You can pin it, select it for the tray, customize its label, and separately opt into weekly window activation.
+Gemini 4 Argon appears as a separate **Argon 7d** ring when reported by the Antigravity CLI. Its quota and reset stay separate from the other Gemini windows. You can pin it, select it for the tray, customize its label, or choose its display color.
 
 ## Everyday use
 
@@ -148,8 +148,8 @@ A gray ring with a **stale** badge shows the last value the monitor could read. 
 
 | Banner | What it means | Action |
 | --- | --- | --- |
-| The Antigravity CLI isn't installed and the desktop app is closed | No Antigravity source is running | **Install CLI**, or open the desktop app |
-| The Antigravity CLI needs sign-in | The CLI session lapsed | **Copy command**, then run `agy -p /usage` in a terminal |
+| The Antigravity CLI is missing | Quota monitoring requires the official CLI | Choose **Install CLI** |
+| The Antigravity CLI needs sign-in | The CLI session lapsed | Choose **Sign in**, complete the CLI login, then press **Refresh** |
 | Codex didn't accept the saved session | The Codex session lapsed | Open Codex, or **Sign in** |
 | Claude Code is too old for CLI-managed reads | An older client is using the saved-session reader | Choose **Review CLI updates**, check for a newer version, and confirm the update |
 | Your Claude Code session expired | The saved Claude Code session needs renewal | Update an outdated client first, or choose **Sign in** if the official login needs attention |
@@ -196,7 +196,6 @@ To uninstall, use Windows **Installed apps**. App files, shortcuts, and the star
 ## Troubleshooting
 
 - **An account is missing.** Sign in through the provider's official client, wait a minute, then press **Refresh**.
-- **Antigravity goes stale when the desktop app closes.** Install the Antigravity CLI from Settings. See [Google Antigravity](#google-antigravity).
 - **An Antigravity CLI account is stale.** Wait for the next eligible read shown in Settings, then press **Refresh**. If the CLI needs sign-in, run `agy` in a terminal, sign in, run `agy -p /usage`, and refresh again.
 - **Claude says the session expired, but Claude Code is open.** Older clients use the saved-token reader. Update Claude Code to use CLI-managed reads. If the official client still requires a new login, choose **Sign in** and complete the browser login. No message is needed, even when your five-hour quota is exhausted. Signing in does not reset your quota.
 - **Claude Code could not read quota.** Open Claude Code and run `/usage` to check its connection. The monitor keeps the last reading marked stale and retries automatically. A failed quota read alone does not mean you need to sign in again.
@@ -221,7 +220,7 @@ While activation is off, a quiet reminder may appear in the visible main window 
 
 Activation is off by default. Existing on/off choices, account selections, and attempt history are preserved across updates. Earlier 60- or 120-minute waits become 30 minutes. New accounts and windows remain unselected.
 
-Supported choices include Codex weekly, direct Claude five-hour and weekly, Antigravity Gemini and Claude/GPT five-hour and weekly, and Antigravity Argon weekly. One prompt may start both windows in a group. Antigravity groups remain separate.
+Activation supports Codex weekly and direct Claude five-hour and weekly windows. Antigravity activation stays paused because the CLI header supplies a display email without a stable Google account ID.
 
 Selected windows show a short status. Hover a choice for more detail if it is unavailable or waiting. Running windows, stale readings, unknown resets, and exhausted allowance do not trigger activation. An uncertain delivery is never automatically retried. Turning activation off stops future prompts but cannot undo one already sent.
 

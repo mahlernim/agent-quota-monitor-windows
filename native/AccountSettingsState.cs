@@ -76,12 +76,14 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
         : Error switch
     {
         "" => "",
-        "sign_in_required" or "local_session_unavailable" when IsAntigravityCli =>
-            "Antigravity CLI session needs attention. Run agy interactively and sign in if prompted, then run agy -p /usage and press Refresh in the monitor.",
-        "sign_in_required" when IsAntigravityDesktop =>
-            "Antigravity desktop session was rejected. Sign in through the Antigravity desktop app, then press Refresh in the monitor.",
-        "local_session_unavailable" when IsAntigravityDesktop =>
-            "Antigravity desktop session is unavailable. Open the Antigravity desktop app, then press Refresh in the monitor.",
+        "sign_in_required" when Provider == "antigravity" =>
+            "Choose Sign in to open the official Antigravity CLI, then press Refresh after signing in.",
+        "antigravity_source_retired" =>
+            "Saved account reading. Pin a ring on the current CLI session to follow its quota.",
+        "antigravity_setup_required" =>
+            "Open the official Antigravity CLI and finish first-run setup, then press Refresh.",
+        "antigravity_trust_required" =>
+            "The CLI stopped at its workspace trust screen. Review the official CLI before pressing Refresh.",
         "sign_in_required" when ClaudeUpdateAvailable =>
             "The saved Claude Code session was rejected. If Claude Code still requires sign-in after updating, choose Sign in.",
         "sign_in_required" when IsClaudeCli =>
@@ -102,7 +104,7 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
             "Install it from Settings or the main window, then choose Sign in.",
         "session_expired" => "The official session expired. Open the official client to renew it.",
         "antigravity_cli_unavailable" =>
-            "The Antigravity CLI (agy) is not installed and the Antigravity desktop app is closed. Install the official CLI from Settings to read quota without the desktop app, or open the desktop app. Gemini CLI does not report Antigravity quota.",
+            "Install the official CLI from Settings to read Antigravity quota. Gemini CLI does not report Antigravity quota.",
         "network_unavailable" => "No network connection. The monitor retries every five minutes and again when the network returns.",
         "connection_or_response_error" => "The provider could not be reached or returned an unreadable response. Waiting to retry.",
         "certificate_verification_failed" => "The provider's secure connection could not be verified. Check the PC clock and Windows certificate updates. The last successful quota is retained.",
@@ -122,7 +124,7 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
         "claude_cli_timeout" => "Claude Code quota read timed out. The monitor will retry automatically.",
         "claude_cli_failed" => "Claude Code could not read quota. Open Claude Code and run /usage to check its connection. The monitor will retry automatically.",
         "claude_cli_auth_unsupported" => "Claude Code did not select a direct subscription login. Check the default Claude Code account and its authentication settings.",
-        "antigravity_cli_failed" => "Run agy interactively and sign in if prompted, then run agy -p /usage and press Refresh in the monitor.",
+        "antigravity_cli_failed" => "The official Antigravity CLI could not complete the quota check. The monitor will retry.",
         "antigravity_cli_auth_unsupported" => "Antigravity CLI has a custom provider, API key, or unreadable auth settings. Restore Google account sign-in in agy, then run agy -p /usage and press Refresh in the monitor.",
         _ => "Quota reader unavailable. " + Error.Replace('_', ' ')
     };
@@ -147,11 +149,9 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
             return Error switch
             {
                 "" => null,
-                "sign_in_required" or "local_session_unavailable" or "antigravity_cli_failed" when IsAntigravityCli =>
-                    new("The Antigravity CLI needs sign-in. Run agy -p /usage in a terminal.", "copy-agy", "Copy command"),
-                "antigravity_cli_unavailable" => new("The Antigravity CLI isn't installed and the desktop app is closed.", "install-cli", "Install CLI"),
-                "local_session_unavailable" when IsAntigravityDesktop => new("The Antigravity desktop app is closed.", "open-desktop", "Open desktop app"),
-                "sign_in_required" when IsAntigravityDesktop => new("The Antigravity desktop session was rejected.", "open-desktop", "Open desktop app"),
+                "sign_in_required" when Provider == "antigravity" =>
+                    new("The Antigravity CLI needs sign-in.", "sign-in", "Sign in"),
+                "antigravity_cli_unavailable" => new("Install the official Antigravity CLI.", "install-cli", "Install CLI"),
                 "session_expired" when Provider == "claude" => new("Your Claude Code session expired. Sign in to renew it. No message is needed.", "sign-in", "Sign in"),
                 "copilot_setup_required" => new("GitHub Copilot isn't set up yet.", "setup-copilot", "Set up Copilot"),
                 "copilot_node_update_required" => new("Copilot needs a security-updated Node.js runtime, 22.23.4, 24.22.1, 26.12.1, or newer in the same line.",
@@ -213,8 +213,6 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
     private bool IsClaudeCli => Provider == "claude" && Source == "Official Claude Code CLI /usage";
     private bool IsAntigravityCli => Provider == "antigravity" &&
         Source.StartsWith("Official Antigravity CLI", StringComparison.Ordinal);
-    private bool IsAntigravityDesktop => Provider == "antigravity" &&
-        Source == "Official running Antigravity local service";
 
     private static string DescribeQuotas(JsonElement account)
     {
