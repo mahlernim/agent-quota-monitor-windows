@@ -108,7 +108,9 @@ Enable **Start with Windows (in the tray)** in Settings to launch at sign-in. It
 
 **Settings → CLI updates** checks Codex CLI, Claude Code, Antigravity CLI, and Copilot CLI for enabled monitored providers. Automatic release checks run every 24 hours while AQM is running. The schedule survives restarts. **Check for updates** checks sooner, with at least a minute between requests and longer waits when the source asks for them. Quota **Refresh** does not check CLI releases.
 
-A verified newer release shows **Update** beside the installed and available versions. Review the command and confirm before it runs in a visible PowerShell window. Finish active CLI work first. After it finishes, check again to verify the installed version. AQM never upgrades a CLI automatically.
+A verified newer release shows **Update** beside the installed and available versions. Review the command and confirm before it runs in a visible PowerShell window. Finish active CLI work first. After it finishes, check again to verify the installed version.
+
+**Auto-update** lets AQM apply releases for the selected CLI while AQM is running. It starts off for each provider. AQM waits while the detected CLI executable is running, follows its installation method and release channel, and checks the installed version afterward. An unverified attempt is recorded across restarts. Turn off **Auto-update** to retry manually. Changes to the installation method or channel require selecting **Auto-update** again. Native Codex installations need a CLI that advertises the update command.
 
 Known native, npm, and WinGet installations use their matching official update path. Unknown installations offer **Update instructions**. WinGet packages can arrive after the vendor release, so its command may report that no package update is available yet. Prerelease or unrecognized versions show **Check unavailable** instead of assuming they are current. Claude's user-level stable or latest release preference is respected. Existing minimum-version and Node.js repair guidance remains available when monitoring requires it.
 

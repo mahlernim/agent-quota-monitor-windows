@@ -30,7 +30,7 @@ internal sealed class CliUpdatesPanel : StackPanel
         Action<string> open, Func<string, bool> enabled)
     {
         _http = http; _confirm = confirm; _start = start; _open = open; _enabled = enabled;
-        Children.Add(new TextBlock { Text = "Checks enabled providers every 24 hours while AQM is running. Updates run only after you confirm.",
+        Children.Add(new TextBlock { Text = "Checks enabled providers every 24 hours while AQM is running. Select automatic updates for each CLI you want AQM to update in the background.",
             TextWrapping = TextWrapping.Wrap, Foreground = Ui.Muted, FontSize = 12, Margin = new Thickness(0, 2, 0, 6) });
         Children.Add(_rows);
         Children.Add(_check);
@@ -64,7 +64,28 @@ internal sealed class CliUpdatesPanel : StackPanel
                 _ => installed.Length > 0 ? $"{installed} · Not checked" : "Not checked"
             };
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 5) };
-            if (state == "available")
+            bool automatic = tool.TryGetProperty("autoEnabled", out var on) && on.ValueKind == JsonValueKind.True;
+            if (automatic || tool.TryGetProperty("autoSupported", out var supported) && supported.ValueKind == JsonValueKind.True)
+            {
+                var toggle = new CheckBox { Content = "Auto-update", Tag = "cli-auto:" + provider, IsChecked = automatic,
+                    VerticalAlignment = VerticalAlignment.Center, ToolTip = "Apply updates when the detected CLI is closed." };
+                AutomationProperties.SetName(toggle, "Automatically update " + name);
+                toggle.Click += async (_, _) => await ConfigureAutomatic(provider, toggle, automatic);
+                DockPanel.SetDock(toggle, Dock.Right);
+                row.Children.Add(toggle);
+            }
+            if (automatic)
+            {
+                summary += Text(tool, "autoState") switch {
+                    "installing" => " | Installing update",
+                    "waiting" => " | Waiting for the CLI to close",
+                    "verified" => " | Automatic update verified",
+                    "unverified" => " | Update unverified. Turn off auto-update to update manually.",
+                    "changed" => " | Installation changed. Turn auto-update off and on to use this installation.",
+                    _ => ""
+                };
+            }
+            if (state == "available" && !automatic)
             {
                 string method = Text(tool, "method");
                 bool guide = OfficialInstall.CliUpdate(provider, method, Text(tool, "channel")) is null;
@@ -82,6 +103,24 @@ internal sealed class CliUpdatesPanel : StackPanel
             _rows.Children.Add(row);
         }
         if (tools.Length == 0) _rows.Children.Add(new TextBlock { Text = "Enable a provider to check its CLI.", Foreground = Ui.Muted });
+    }
+    private async Task ConfigureAutomatic(string provider, CheckBox toggle, bool previous)
+    {
+        toggle.IsEnabled = false;
+        try
+        {
+            using var response = await BackendRequests.PostAsync(_http, "/api/cli-updates/automatic",
+                new { provider, enabled = toggle.IsChecked == true });
+            response.EnsureSuccessStatusCode();
+            _message.Text = toggle.IsChecked == true ? "Automatic updates enabled for " + Names[provider] + "." :
+                "Automatic updates disabled for " + Names[provider] + ".";
+        }
+        catch
+        {
+            toggle.IsChecked = previous;
+            _message.Text = "Couldn't save automatic update preferences. Check the CLI and try again.";
+        }
+        finally { toggle.IsEnabled = true; }
     }
     private async Task Check()
     {
