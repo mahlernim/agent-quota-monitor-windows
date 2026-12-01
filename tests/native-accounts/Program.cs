@@ -90,9 +90,17 @@ internal static class Program
         int installs = 0;
         var panel = new CliUpdatesPanel(http, _ => confirm, _ => installs++, _ => { }, _ => enabled);
         using var snapshot = JsonDocument.Parse("""
-            {"cliUpdates":{"busy":false,"tools":[{"provider":"codex","state":"available","installed":"1.2.3","latest":"1.3.0","method":"npm","channel":"latest"}]}}
+            {"cliUpdates":{"busy":false,"tools":[{"provider":"codex","state":"available","installed":"1.2.3","latest":"1.3.0","method":"npm","channel":"latest","autoSupported":true,"autoEnabled":false}]}}
             """);
         panel.Render(snapshot.RootElement);
+        var automatic = Tagged<CheckBox>(panel, "cli-auto:codex")!;
+        Check(automatic.IsChecked == false, "Automatic installs start off for supported providers");
+        automatic.IsChecked = true;
+        backend.NextPost = Task.FromResult(SyntheticBackend.Json("""{"saved":true}"""));
+        await Call(panel, "ConfigureAutomatic", "codex", automatic, false);
+        Check(backend.LastPath == "/api/cli-updates/automatic" &&
+              JsonNode.Parse(backend.LastBody!)!["enabled"]!.GetValue<bool>() && installs == 0,
+              "Automatic update selection saves a preference without launching a manual installer");
         var update = Tagged<Button>(panel, "cli-update:codex")!;
         Check(update is not null, "Verified new releases offer a shared update button");
         backend.NextPost = Task.FromResult(SyntheticBackend.Json("""{"provider":"codex","method":"npm","channel":"latest"}"""));

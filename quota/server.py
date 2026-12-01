@@ -106,7 +106,7 @@ def handler(monitor, port, connections=None, version='development', activation=N
         def do_POST(self):
             if not self.safe(True):
                 return self.send(403, b'{}')
-            if self.path in ('/api/cli-updates/check', '/api/cli-updates/prepare'):
+            if self.path in ('/api/cli-updates/check', '/api/cli-updates/prepare', '/api/cli-updates/automatic'):
                 if not cli_updates:
                     return self.send(503, b'{}')
                 try:
@@ -117,8 +117,12 @@ def handler(monitor, port, connections=None, version='development', activation=N
                     payload = json.loads(self.rfile.read(size))
                     if not isinstance(payload, dict):
                         raise ValueError()
-                    result = ({'started': cli_updates.request()} if self.path.endswith('/check')
-                              else cli_updates.prepare(payload.get('provider')))
+                    if self.path.endswith('/check'):
+                        result = {'started': cli_updates.request()}
+                    elif self.path.endswith('/automatic'):
+                        result = cli_updates.configure_auto(payload.get('provider'), payload.get('enabled'))
+                    else:
+                        result = cli_updates.prepare(payload.get('provider'))
                     return self.send(200, json.dumps(result).encode())
                 except (ValueError, TypeError):
                     return self.send(409, b'{"error":"Check for updates again before updating"}')
@@ -249,7 +253,9 @@ def main():
     monitor = Monitor(Vault(), desired_google=desired, settings_vault=settings)
     connections = Connections(monitor)
     activation = Activation(monitor, Journal(Path(os.environ['LOCALAPPDATA']) / 'QuotaDashboard' / 'activation.dpapi'))
-    cli_updates = CliUpdates(monitor, Vault(Path(os.environ['LOCALAPPDATA']) / 'QuotaDashboard' / 'cli-updates.dpapi'))
+    update_dir = Path(os.environ['LOCALAPPDATA']) / 'QuotaDashboard'
+    cli_updates = CliUpdates(monitor, Vault(update_dir / 'cli-updates.dpapi'),
+                             auto_vault=Vault(update_dir / 'cli-auto-updates.dpapi'))
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler(monitor, args.port, connections, app_version(args.app_version), activation, cli_updates))
     stop = threading.Event()
     threading.Thread(target=poll_monitor, args=(monitor, stop), daemon=True).start()

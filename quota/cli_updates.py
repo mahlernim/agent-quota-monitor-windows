@@ -1,4 +1,4 @@
-"""Quiet, public CLI release checks. No quota requests, prompts or installation."""
+"""Public CLI release checks and optional background update scheduling."""
 from itertools import islice
 import hashlib
 import json
@@ -111,17 +111,22 @@ def discover(provider):
     version(installed)
     stat = path.stat()
     identity = hashlib.sha256(f'{path}|{stat.st_size}|{stat.st_mtime_ns}|{method}|{channel}'.encode()).hexdigest()
-    return dict(state='unchecked', installed=installed, method=method, channel=channel, identity=identity)
+    return dict(state='unchecked', installed=installed, method=method, channel=channel, identity=identity, executable=str(path))
 
 
 class CliUpdates:
-    def __init__(self, monitor, vault, resolver=discover, fetch=latest, clock=time.time):
+    def __init__(self, monitor, vault, resolver=discover, fetch=latest, clock=time.time, auto_vault=None):
         self.monitor, self.vault = monitor, vault
         self.resolver, self.fetch, self.clock = resolver, fetch, clock
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.busy = False
         self.rows = {}
+        self.automatic = None
+        if auto_vault is not None:
+            from .cli_auto_updates import AutomaticUpdates
+            self.automatic = AutomaticUpdates(auto_vault, self.resolver,
+                                              lambda: set() if self.stop.is_set() else self.enabled())
         self.storage_error = False
         try:
             self.cache = vault.load()
@@ -150,9 +155,16 @@ class CliUpdates:
     def snapshot(self):
         enabled = self.enabled()
         with self.lock:
-            return dict(busy=self.busy, storageError=self.storage_error,
-                        tools=[dict(provider=p, **{k: v for k, v in self.rows.get(p, dict(state='unchecked')).items()
-                                                  if k != 'identity'}) for p in PROVIDERS if p in enabled])
+            tools = []
+            for provider in PROVIDERS:
+                if provider not in enabled:
+                    continue
+                row = self.rows.get(provider, dict(state='unchecked'))
+                public = {key: value for key, value in row.items() if key not in ('identity', 'executable')}
+                if self.automatic:
+                    public.update(self.automatic.status(provider, row))
+                tools.append(dict(provider=provider, **public))
+            return dict(busy=self.busy, storageError=self.storage_error, tools=tools)
 
     def request(self):
         with self.lock:
@@ -219,6 +231,12 @@ class CliUpdates:
                             row.update(latest=cached['latest'], checkedAt=cached['checkedAt'])
                             row['state'] = 'available' if version(cached['latest']) > version(row['installed']) else 'current'
                     row['nextCheck'] = cached.get('nextCheck', 0)
+                    if self.automatic:
+                        updated = self.automatic.consider(provider, row)
+                        if updated:
+                            cached['identity'] = updated['identity']
+                            self.save()
+                            row.update(updated, state='current')
                     with self.lock:
                         self.rows[provider] = row
                 except Exception:
@@ -228,6 +246,13 @@ class CliUpdates:
             with self.lock:
                 self.busy = False
 
+    def configure_auto(self, provider, value):
+        with self.lock:
+            if not self.automatic:
+                raise ValueError('Automatic updates unavailable')
+            self.automatic.configure(provider, value, self.rows.get(provider, {}))
+        return {'saved': True}
+
     def prepare(self, provider):
         if provider not in self.enabled():
             raise ValueError('Provider is disabled')
@@ -235,6 +260,7 @@ class CliUpdates:
         with self.lock:
             row = self.rows.get(provider, {})
             if (self.busy or provider not in self.enabled() or row.get('state') != 'available'
+                    or (self.automatic and self.automatic.status(provider, row)['autoEnabled'])
                     or row.get('identity') != current.get('identity')
                     or self.clock() >= row.get('nextCheck', 0)):
                 raise ValueError('Check for updates again before updating')

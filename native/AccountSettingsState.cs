@@ -60,7 +60,7 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
     private string ClientGuidance => Provider != "claude" ? "" : ClientState switch
     {
         "outdated" => $"Claude Code {ClientVersion} is older than {ClaudeMinimum}. Update Claude Code for CLI-managed quota reads and session renewal. " +
-            "Review CLI updates opens the shared version checks. Updates run only after you confirm.",
+            "Review CLI updates opens the shared version checks. Choose a manual update or enable automatic updates for a supported installation.",
         "unverified" => "The Claude Code version could not be checked. The monitor uses the saved session and retries the version check after five minutes.",
         "unsupported" => $"Claude Code {ClientVersion} is outside the supported range for CLI quota reads. The monitor uses the saved session. " +
             $"Supported versions are {ClaudeMinimum} or newer 2.x.",
