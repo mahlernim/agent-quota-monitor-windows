@@ -20,7 +20,7 @@ public sealed class App : Application
     private MainWindow? main; private FloatingWindow? floating; private TrayController? tray;
     private List<QuotaItem> items = new(); private string? selected; private readonly HashSet<string> pins = new();
     private bool stopping; private bool polling; private bool preferencesLoaded; private bool backendReady; private bool connecting;
-    private bool reorderBusy;
+    private bool reorderBusy, resolvingPins;
     private bool refreshing;
     private long? refreshRequestId;
     private DateTime refreshDeadline;
@@ -88,7 +88,7 @@ public sealed class App : Application
         main = new MainWindow(SelectTray, TogglePin, ToggleFloating, () => _ = RefreshAsync(), () => _ = Quit(), ShowAccounts,
             (item, offset) => _ = MoveRingAsync(item, offset),
             (accountId, offset) => _ = MoveAccountAsync(accountId, offset),
-            (account, action) => _ = AccountActionAsync(account, action));
+            (account, action) => _ = AccountActionAsync(account, action), move => _ = ResolvePins(move));
         main.Closing += (_, ev) => { if (!stopping) { ev.Cancel = true; main.Hide(); } };
         floating = new FloatingWindow(ShowMain, HideFloating);
         main.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/robot-ring.ico"));
@@ -354,6 +354,8 @@ public sealed class App : Application
                 using var prefs = JsonDocument.Parse(await http.GetStringAsync("/api/desktop", cancellation.Token));
                 if (stopping || (connecting && !duringConnection)) return;
                 var p = prefs.RootElement;
+                pins.Clear();
+                selected = null;
                 if (p.TryGetProperty("desktopSelection", out var s)) selected = ReadKey(s);
                 if (p.TryGetProperty("desktopFloatingSelections", out var list) && list.ValueKind == JsonValueKind.Array)
                 { foreach (var pin in list.EnumerateArray()) { var key = ReadKey(pin); if (key != null) pins.Add(key); } }
@@ -376,6 +378,8 @@ public sealed class App : Application
             main?.ShowBackendError("");
             selected ??= items.FirstOrDefault()?.Key;
             if (Render() && main is not null) main.Title = "Agent Quota Monitor Windows";
+            main?.ShowPinUpgrade(data.RootElement.TryGetProperty("legacyAntigravityPins", out var pending) && pending.ValueKind == JsonValueKind.True,
+                data.RootElement.TryGetProperty("googleSessionCount", out var sessions) && sessions.GetInt32() > 0);
             CheckRefresh(data.RootElement);
             main?.ShowActivationSuggestion(data.RootElement, () => { ShowAccounts(); accounts?.ShowActivation(); }, DismissActivationSuggestion);
         }
@@ -415,10 +419,25 @@ public sealed class App : Application
         try { main?.SetData(items, selected, pins, accountStates); floating?.SetData(items.Where(q => pins.Contains(q.Key)).ToList()); tray?.SetQuota(items.FirstOrDefault(q => q.Key == selected)); return true; }
         catch { if (!stopping && main is not null) main.Title = "Agent Quota Monitor · display unavailable"; return false; }
     }
-    private void SelectTray(QuotaItem item) { if (stopping || !backendReady || connecting) return; selected = item.Key; Render(); _ = Post("/api/desktop", new { desktopSelection = item.Selection }); }
+    private async Task ResolvePins(bool move)
+    {
+        if (resolvingPins || stopping || connecting || !backendReady) return;
+        resolvingPins = true;
+        try
+        {
+            using var response = await BackendRequests.PostAsync(http, "/api/accounts/legacy-pins", new { move }, lifetime.Token);
+            response.EnsureSuccessStatusCode();
+            await pollTask;
+            preferencesLoaded = false;
+            await Poll();
+        }
+        catch (Exception) { if (!stopping) main?.ShowNotice("Could not update the pins. Refresh and try again."); }
+        finally { resolvingPins = false; }
+    }
+    private void SelectTray(QuotaItem item) { if (resolvingPins || stopping || !backendReady || connecting) return; selected = item.Key; Render(); _ = Post("/api/desktop", new { desktopSelection = item.Selection }); }
     private void TogglePin(QuotaItem item)
     {
-        if (stopping || !backendReady || connecting) return;
+        if (resolvingPins || stopping || !backendReady || connecting) return;
         if (!pins.Add(item.Key)) pins.Remove(item.Key); Render();
         var values = pins.Select(key => { var ids = JsonSerializer.Deserialize<string[]>(key)!; return new { accountId = ids[0], groupId = ids[1], bucketId = ids[2] }; }).ToArray();
         _ = Post("/api/desktop", new { desktopFloatingSelections = values });

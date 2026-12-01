@@ -1,8 +1,9 @@
 import copy
+import re
 import threading
 import time
 from . import providers, model
-from .antigravity_cli import SESSION_ID
+from .antigravity_cli import SESSION_ID, LABEL
 from .copilot import copilot_account
 from .retry import MAX_TIMESTAMP, deadline, delay_seconds, finite_number
 
@@ -85,6 +86,12 @@ def allow_startup_retry(row):
     row['retryState'] = 'startup_retry'
 
 
+def legacy_guard(row, now):
+    return row.get('retryState') == 'suspended' or (
+        (row.get('providerCooldown') or row.get('error') == 'rate_limited') and
+        now < (row.get('nextAttempt') or 0))
+
+
 class Monitor:
     def __init__(self, vault, clock=time.time, desired_google=(), settings_vault=None):
         self.vault, self.clock = vault, clock
@@ -125,8 +132,88 @@ class Monitor:
         except Exception:
             self.rows = {}
             self.storage_error = True
+        self.legacy_pins = set()
+        if not self.storage_error and self.settings_vault:
+            self._upgrade_antigravity()
         self.next_discovery = 0
         self.next_wake = 0
+
+    def _upgrade_antigravity(self):
+        prefs = self.settings_vault.load()
+        self.legacy_pins = set(prefs.get('legacyAntigravityPinIds', []))
+        retired = {key for key, row in self.rows.items() if archived_antigravity(row)}
+        session = self.rows.get(SESSION_ID, {})
+        label = session.get('label', '')
+        if label.endswith(' (current CLI session)') or label == 'Current Antigravity CLI session':
+            session['label'] = label.removesuffix(' (current CLI session)') if '@' in label else LABEL
+        selections = list(prefs.get('desktopFloatingSelections') or []) + [prefs.get('desktopSelection')]
+        referenced = {s['accountId'] for s in selections if isinstance(s, dict) and isinstance(s.get('accountId'), str)}
+        references = referenced | self.hidden | self.dismissed_archives | set(self.order) | {r['accountId'] for r in self.ring_order}
+        retired.update(key for key in references if key != SESSION_ID and key not in self.rows
+                       and re.fullmatch(r'antigravity-[0-9a-f]{24}', key))
+        if not retired:
+            return
+        # Commit preferences before pruning the cache. Replaying either step is safe.
+        self.legacy_pins.update(referenced & retired)
+        if self.legacy_pins:
+            prefs['legacyAntigravityPinIds'] = sorted(self.legacy_pins)
+        if retired & (self.hidden - self.dismissed_archives):
+            self.hidden.add(SESSION_ID)
+        for key in retired & self.hidden & self.rows.keys():
+            label = self.rows[key].get('label', '')
+            if label not in self.desired_google:
+                self.hidden.discard(model.identity('requested-google', label))
+        self.hidden -= retired
+        self.dismissed_archives -= retired
+        self.order = [key for key in self.order if key not in retired]
+        self.ring_order = [ring for ring in self.ring_order if ring['accountId'] not in retired]
+        prefs.update(hiddenAccountIds=sorted(self.hidden), dismissedAntigravityArchives=sorted(self.dismissed_archives),
+                     accountOrder=self.order, ringOrder=self.ring_order)
+        self.settings_vault.save(prefs)
+        for key in retired & self.rows.keys():
+            row = self.rows[key]
+            if legacy_guard(row, self.clock()):
+                self.rows[key] = {k: row[k] for k in ('id', 'provider', 'source', 'providerCooldown', 'error',
+                                  'retryState', 'nextAttempt') if k in row}
+            else:
+                del self.rows[key]
+        self.vault.save(self.rows)
+
+    def resolve_legacy_pins(self, move):
+        with self.lock:
+            if type(move) is not bool or not self.settings_vault:
+                raise ValueError('Invalid pin choice')
+            if not self.legacy_pins:
+                return
+            session = next((r for r in self.snapshot()['accounts'] if r['id'] == SESSION_ID), {})
+            if move and session.get('status') != 'live':
+                raise ValueError('Refresh Antigravity first')
+            available = {(g['id'], b['id']) for g in session.get('groups', []) for b in g['buckets']}
+
+            def resolve(pin):
+                if not pin or pin['accountId'] not in self.legacy_pins:
+                    return pin
+                if move and (pin['groupId'], pin['bucketId']) in available:
+                    return dict(pin, accountId=SESSION_ID)
+                return None
+
+            prefs = self.settings_vault.load()
+            tray = prefs.get('desktopSelection')
+            pins = []
+            for pin in prefs.get('desktopFloatingSelections', [tray] if tray else []):
+                resolved = resolve(pin)
+                if resolved and resolved not in pins:
+                    pins.append(resolved)
+            prefs['desktopFloatingSelections'] = pins
+            if tray:
+                resolved = resolve(tray)
+                if resolved:
+                    prefs['desktopSelection'] = resolved
+                else:
+                    prefs.pop('desktopSelection')
+            prefs.pop('legacyAntigravityPinIds', None)
+            self.settings_vault.save(prefs)
+            self.legacy_pins.clear()
 
     def set_providers(self, enabled):
         if not isinstance(enabled, list) or any(not isinstance(p, str) or p not in SUPPORTED_PROVIDERS for p in enabled):
@@ -213,9 +300,7 @@ class Monitor:
 
     def _session_blocked(self, now):
         return self._legacy_hide_blocks_session() or any(
-            archived_antigravity(row) and (row.get('retryState') == 'suspended' or
-                ((row.get('providerCooldown') or row.get('error') == 'rate_limited') and
-                 now < (row.get('nextAttempt') or 0)))
+            archived_antigravity(row) and legacy_guard(row, now)
             for row in self.rows.values())
 
     def refresh_one(self, account):
@@ -335,6 +420,8 @@ class Monitor:
             with self.lock:
                 for key, row in list(self.rows.items()):
                     if archived_antigravity(row):
+                        if not legacy_guard(row, now):
+                            del self.rows[key]
                         continue
                     if key not in ids:
                         # A recent reading ages out on the normal schedule. The error explains why.
@@ -373,13 +460,7 @@ class Monitor:
             order = {key: i for i, key in enumerate(self.order)}
             enabled = self.enabled.copy() if self.enabled is not None else None
         now = self.clock()
-        # Keep archived cards addressable by their original pins, but never
-        # present an old source as live, even before the first discovery.
-        for row in rows:
-            if archived_antigravity(row):
-                row.pop('sessionRevision', None)
-                row.update(status='stale' if row.get('lastSuccess') else 'pending',
-                           error='antigravity_source_retired', retryState='archived', nextAttempt=None)
+        rows = [row for row in rows if not archived_antigravity(row)]
         if hide_session:
             rows = [row for row in rows if row['id'] != SESSION_ID]
         for label in self.desired_google:
@@ -395,7 +476,7 @@ class Monitor:
             row['ageSeconds'] = age
             if row['status'] == 'live' and (self.polling_error or age is None or age > INTERVAL*2):
                 row['status'] = 'stale'
-        return dict(accounts=sorted(rows, key=lambda r: (order.get(r['id'], len(order)), r['provider'], r['id'])), ringOrder=copy.deepcopy(self.ring_order), now=now,
+        return dict(legacyAntigravityPins=bool(self.legacy_pins), accounts=sorted(rows, key=lambda r: (order.get(r['id'], len(order)), r['provider'], r['id'])), ringOrder=copy.deepcopy(self.ring_order), now=now,
                     hasRemovedAccounts=bool(hidden),
                     supportedProviders=list(SUPPORTED_PROVIDERS),
                     enabledProviders=sorted(enabled if enabled is not None else {r['provider'] for r in rows}),

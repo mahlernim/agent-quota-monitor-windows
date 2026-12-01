@@ -6,9 +6,9 @@ Monitor your AI coding quotas from the Windows tray, main window, or compact flo
 
 Requires Windows 10 or 11 on x64 and an eligible account with each provider you enable.
 
-Use the [Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.0/agent-quota-monitor-windows-0.5.0-setup-win-x64.exe) for a Start menu shortcut and an optional desktop shortcut. Installation is per user and needs no administrator rights.
+Use the [Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.1/agent-quota-monitor-windows-0.5.1-setup-win-x64.exe) for a Start menu shortcut and an optional desktop shortcut. Installation is per user and needs no administrator rights.
 
-For the [portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.0/agent-quota-monitor-windows-0.5.0-win-x64.zip), extract the entire archive into a permanent folder and run `agent-quota-monitor-windows.exe`. Keep the `backend` folder and all runtime files beside the executable. Python and .NET runtimes are included.
+For the [portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.1/agent-quota-monitor-windows-0.5.1-win-x64.zip), extract the entire archive into a permanent folder and run `agent-quota-monitor-windows.exe`. Keep the `backend` folder and all runtime files beside the executable. Python and .NET runtimes are included.
 
 The installer and application are unsigned. Windows may display an unknown-publisher warning.
 
@@ -35,7 +35,7 @@ Claude window activation requires explicit confirmation from the quota source th
 
 ### Antigravity sources and account identity
 
-The current CLI session has its own card. Pins on this card follow the active CLI session when you change accounts. Earlier account-specific readings and pins retain their original identity and stay stale. To follow the current session on the floating monitor or tray, select its rings. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
+The Antigravity card shows the email reported by the CLI. Its tray and floating rings follow the signed-in CLI account. If you have pins from an earlier account card, choose **Move matching pins** after a live reading or **Discard old pins**. Previous activation choices and receipts remain saved. If an earlier Antigravity account was hidden, use **Restore hidden accounts** to allow monitoring of the current session. Reset times are estimates based on the countdown shown by the CLI. When the panel reports only that quota is available, the reset time is unknown.
 
 An Antigravity window explicitly reported as **Disabled** keeps its ring and saved pin. If a fresh weekly reading in the same account and model group confirms 0% remaining, its disabled five-hour ring shows **0%** and its tooltip explains **0% available · Weekly limit reached**. Any countdown is labeled **Weekly reset**, with no five-hour pace ring. This describes baseline quota only. AI Credit overages may still allow use. Otherwise, Disabled shows no percentage or countdown. It returns to its normal display when the provider reports an active window.
 
@@ -149,7 +149,7 @@ Quota settings and cached snapshots are encrypted for your Windows user under `%
 
 Activation choices and attempt receipts are encrypted separately in `activation.dpapi` in that folder. Receipts contain stable account IDs, timestamps, outcomes, and numeric token counts. They do not contain response text or credentials. Updates preserve this file. Do not delete it to retry an uncertain prompt.
 
-Provider interfaces can change and interrupt readings. See the [release page](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.0) for release notes and the [development guide](https://github.com/mahlernim/agent-quota-monitor-windows/blob/main/docs/development.md) for building from source.
+Provider interfaces can change and interrupt readings. See the [release page](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.1) for release notes and the [development guide](https://github.com/mahlernim/agent-quota-monitor-windows/blob/main/docs/development.md) for building from source.
 
 MIT licensed. Independent project, not affiliated with or endorsed by any supported provider.
 

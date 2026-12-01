@@ -176,7 +176,7 @@ def handler(monitor, port, connections=None, version='development', activation=N
                     return self.send(400, b'{}')
                 except Exception:
                     return self.send(503, b'{"error":"Could not save desktop preferences"}')
-            if self.path in ('/api/accounts/remove', '/api/accounts/restore', '/api/accounts/layout', '/api/accounts/rings', '/api/connections/start', '/api/connections/cancel', '/api/providers'):
+            if self.path in ('/api/accounts/legacy-pins', '/api/accounts/remove', '/api/accounts/restore', '/api/accounts/layout', '/api/accounts/rings', '/api/connections/start', '/api/connections/cancel', '/api/providers'):
                 try:
                     size = int(self.headers.get('Content-Length', '0'))
                     if not 0 < size <= 32768 or self.headers.get_content_type() != 'application/json':
@@ -202,7 +202,9 @@ def handler(monitor, port, connections=None, version='development', activation=N
                             return self.send(202, json.dumps(result).encode())
                         except (ValueError, RuntimeError) as err:
                             return self.send(409 if isinstance(err, RuntimeError) else 400, json.dumps({'error': str(err)}).encode())
-                    if self.path.endswith('/layout'):
+                    if self.path.endswith('/legacy-pins'):
+                        monitor.resolve_legacy_pins(payload.get('move'))
+                    elif self.path.endswith('/layout'):
                         if not monitor.save_layout(payload.get('order'), payload.get('removed')):
                             return self.send(409, b'{"error":"Account list changed. Cancel editing and try again."}')
                     elif self.path.endswith('/rings'):

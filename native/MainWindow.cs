@@ -21,6 +21,8 @@ public sealed class MainWindow : Window
     private const string RingFormat = "AgentQuotaMonitor.Ring", AccountFormat = "AgentQuotaMonitor.Account";
     private readonly WrapPanel _updateBanner = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 4) };
     private readonly StackPanel _activationNotice = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(10, 0, 10, 6) };
+    private readonly StackPanel _pinUpgrade = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(10, 0, 10, 6) };
+    private readonly Button _movePins;
     private string? _activationAccount;
     private readonly TextBlock _backendError = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
         Foreground = Brushes.Firebrick, Margin = new Thickness(10, 0, 10, 6) };
@@ -53,7 +55,7 @@ public sealed class MainWindow : Window
 
     internal MainWindow(Action<QuotaItem> selectTray, Action<QuotaItem> togglePin, Action showFloating,
         Action refresh, Action quit, Action accounts, Action<QuotaItem, int>? moveRing = null,
-        Action<string, int>? moveAccount = null, Action<AccountStatus, string>? accountAction = null)
+        Action<string, int>? moveAccount = null, Action<AccountStatus, string>? accountAction = null, Action<bool>? resolvePins = null)
     {
         _selectTray = selectTray;
         _togglePin = togglePin;
@@ -85,6 +87,13 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(_updateBanner, Dock.Top); root.Children.Add(_updateBanner);
         DockPanel.SetDock(_backendError, Dock.Top); root.Children.Add(_backendError);
         DockPanel.SetDock(_notice, Dock.Top); root.Children.Add(_notice);
+        _pinUpgrade.Children.Add(new TextBlock { Text = "Previous Antigravity pins can follow the account signed in to the CLI. Only matching quota rings will move.", TextWrapping = TextWrapping.Wrap });
+        var pinChoices = new WrapPanel();
+        _movePins = Ui.Button("Move matching pins", () => resolvePins?.Invoke(true));
+        pinChoices.Children.Add(_movePins);
+        pinChoices.Children.Add(Ui.Button("Discard old pins", () => resolvePins?.Invoke(false)));
+        _pinUpgrade.Children.Add(pinChoices);
+        DockPanel.SetDock(_pinUpgrade, Dock.Top); root.Children.Add(_pinUpgrade);
         DockPanel.SetDock(_activationNotice, Dock.Top); root.Children.Add(_activationNotice);
         _noticeTimer.Tick += (_, _) => { _noticeTimer.Stop(); _notice.Visibility = Visibility.Collapsed; };
         Closed += (_, _) => { _noticeTimer.Stop(); _refreshRotation.BeginAnimation(RotateTransform.AngleProperty, null); };
@@ -92,6 +101,14 @@ public sealed class MainWindow : Window
         root.Children.Add(_scroll);
         // Closing hides the window to the tray, so Esc is a safe shortcut for it.
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = true; Close(); } };
+    }
+
+    internal void ShowPinUpgrade(bool pending, bool live)
+    {
+        _pinUpgrade.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        _movePins.IsEnabled = live;
+        _movePins.ToolTip = live ? null : "Refresh Antigravity to see which quota rings match.";
+        ToolTipService.SetShowOnDisabled(_movePins, true);
     }
 
     internal void ShowActivationSuggestion(JsonElement root, Action configure, Func<string, Task<bool>> dismiss)
@@ -410,7 +427,8 @@ public sealed class MainWindow : Window
         var pinned = _pins.Contains(item.Key);
         card.PinGlyph.Stroke = pinned ? PinnedBrush : UnpinnedBrush;
         card.PinGlyph.Fill = pinned ? PinnedBrush : null;
-        card.Pin.ToolTip = pinned ? "Unpin from floating monitor" : "Pin to floating monitor";
+        card.Pin.ToolTip = (pinned ? "Unpin from floating monitor" : "Pin to floating monitor")
+            + (item.Provider == "antigravity" ? ". This pin follows the account signed in to the CLI." : "");
         AutomationProperties.SetName(card.Pin, (pinned ? "Unpin " : "Pin ") + item.Provider + " " + item.Account + " " + item.Group + " " + item.Window
             + (pinned ? " from the floating monitor" : " to the floating monitor"));
         AutomationProperties.SetHelpText(card.Pin, "Changes the floating monitor without changing the tray selection.");

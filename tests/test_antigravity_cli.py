@@ -95,7 +95,7 @@ class SessionTests(unittest.TestCase):
 
     def test_dismissing_an_archived_card_keeps_current_session_available_after_restart(self):
         key = self.legacy_row()
-        self.assertTrue(self.monitor.remove_account(key))
+        self.settings.save(dict(enabledProviders=['antigravity'], hiddenAccountIds=[key], dismissedAntigravityArchives=[key]))
         self.restart()
         self.monitor.refresh()
         self.read.assert_called_once()
@@ -112,12 +112,29 @@ class SessionTests(unittest.TestCase):
         self.now += 60
         self.monitor.refresh()
         self.read.assert_called_once()
-        archived = next(row for row in self.monitor.snapshot()['accounts'] if row['id'] == key)
-        self.assertEqual((archived['error'], archived['status']), ('antigravity_source_retired', 'stale'))
+        self.assertNotIn(key, self.vault.load())
+
+    def test_discard_orphaned_pins_without_a_live_read(self):
+        old = self.legacy_row()
+        self.monitor.rows.clear()
+        ring = dict(accountId=old, groupId='gemini', bucketId='weekly')
+        other = dict(ring, accountId='codex-account')
+        self.settings.save(dict(desktopSelection=ring, desktopFloatingSelections=[other, ring]))
+        self.restart()
+        self.assertTrue(self.monitor.snapshot()['legacyAntigravityPins'])
+        with self.assertRaises(ValueError):
+            self.monitor.resolve_legacy_pins(True)
+        self.monitor.resolve_legacy_pins(False)
+        self.restart()
+        self.assertFalse(self.monitor.snapshot()['legacyAntigravityPins'])
+        self.assertNotIn('desktopSelection', self.settings.load())
+        self.assertEqual(self.settings.load()['desktopFloatingSelections'], [other])
 
     def test_retained_provider_cooldown_prevents_new_terminal_reads(self):
         key = self.legacy_row()
         self.monitor.rows[key].update(providerCooldown=True, nextAttempt=self.now + 900)
+        self.restart()
+        self.assertNotIn("groups", self.vault.load()[key])
         self.monitor.refresh()
         self.read.assert_not_called()
         self.now += 900

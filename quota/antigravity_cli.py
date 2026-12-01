@@ -9,7 +9,7 @@ from .providers import ReadError, account
 SESSION_SUBJECT = 'interactive-cli-session'
 SESSION_ID = model.identity('antigravity', SESSION_SUBJECT)
 SOURCE = 'Official Antigravity CLI interactive /usage'
-LABEL = 'Current Antigravity CLI session'
+LABEL = 'Antigravity'
 
 
 def command():
@@ -42,7 +42,7 @@ def cli_account():
         from .antigravity_terminal import read_usage
         check_auth_mode()
         email, groups = read_usage(command()[0])
-        return groups, email + ' (current CLI session)' if email else LABEL
+        return groups, email or LABEL
 
     return account('antigravity', SESSION_SUBJECT, LABEL, SOURCE, read,
                    'Current CLI session; account ID unavailable')
