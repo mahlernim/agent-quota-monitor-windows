@@ -26,6 +26,37 @@ PANEL = HEADER + [
 ]
 
 
+class TerminalFallbackTests(unittest.TestCase):
+    def test_working_session_reads_once(self):
+        with patch.object(terminal, '_read_once', return_value=(EMAIL, PANEL)) as read:
+            self.assertEqual(terminal.read_usage('agy'), (EMAIL, PANEL))
+            read.assert_called_once()
+            self.assertEqual(read.call_args.args[1].get('TERM'), os.environ.get('TERM'))
+
+    def test_retry_is_limited_to_one_child(self):
+        for outcome in ((EMAIL, PANEL), ReadError('sign_in_required')):
+            with self.subTest(outcome=type(outcome)), patch.dict(os.environ, TERM='xterm'):
+                with patch.object(terminal, '_read_once', side_effect=[ReadError('sign_in_required'), outcome]) as read:
+                    if isinstance(outcome, ReadError):
+                        with self.assertRaisesRegex(ReadError, 'sign_in_required'):
+                            terminal.read_usage('agy')
+                    else:
+                        self.assertEqual(terminal.read_usage('agy'), outcome)
+                    self.assertEqual([c.args[1]['TERM'] for c in read.call_args_list], ['xterm', 'dumb'])
+                    self.assertEqual(os.environ['TERM'], 'xterm')
+
+    def test_other_errors_cooldown_and_existing_dumb_terminal_do_not_retry(self):
+        cases = [('xterm', ReadError('schema_changed')), ('xterm', ReadError('sign_in_required', 60)),
+                 ('dumb', ReadError('sign_in_required'))]
+        for term, error in cases:
+            with self.subTest(term=term, error=error), patch.dict(os.environ, TERM=term):
+                with patch.object(terminal, '_read_once', side_effect=error) as read:
+                    with self.assertRaises(ReadError) as raised:
+                        terminal.read_usage('agy')
+                    self.assertIs(raised.exception, error)
+                    read.assert_called_once()
+
+
 class ScriptedTerminal:
     def __init__(self, frames):
         self.frames = iter(frames)

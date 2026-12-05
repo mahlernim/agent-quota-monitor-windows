@@ -209,6 +209,16 @@ def _inspect(terminal, display, stream, hide):
 
 def read_usage(executable):
     """Return the displayed email (if visible) and quotas. No credential access."""
+    env = dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE='true')
+    try:
+        return _read_once(executable, env)
+    except ReadError as error:
+        if error.code != 'sign_in_required' or error.retry_after or env.get('TERM') == 'dumb':
+            raise
+    return _read_once(executable, dict(env, TERM='dumb'))
+
+
+def _read_once(executable, env):
     try:
         import _winapi
         from pyte import Screen, Stream
@@ -217,7 +227,6 @@ def read_usage(executable):
         raise ReadError('antigravity_cli_failed') from None
     try:
         cwd = _workspace()
-        env = dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE='true')
         settings = json.dumps({'trustedWorkspaces': [cwd]})
         terminal = PTY(160, 120, backend=Backend.ConPTY)
         terminal.spawn(executable, cmdline=' ' + subprocess.list2cmdline(['--settings', settings]),
