@@ -51,7 +51,7 @@ Accounts remain separate by verified identity, even when email labels match. Dir
 - Drag a ring to reorder it within its account, or drag an account name to reorder accounts. Alt with the arrow keys does the same for a focused ring.
 - Hover a ring for percentages, reset times, and pace. Hover a toolbar icon to see what it does.
 - **Refresh** shows a spinning icon and **Refreshing…** while eligible accounts are read. A brief result reports updated accounts, no new readings, or a failure. Repeated clicks are disabled until it finishes, and provider cooldowns still apply.
-- The floating monitor icon shows or hides the floating monitor. Drag it to move it, double-click it to show the main window, and right-click it for **Size** and **Opacity**.
+- The floating monitor icon shows or hides the floating monitor. Drag it to move it, double-click it to show the main window, and right-click it for **Size** and **Opacity**. To bring it back on-screen, right-click the tray icon and choose **Center floating monitor**. This shows it in the center of the primary display.
 - **Close** or **Esc** hides the main window to the tray. **Esc** also closes Settings. **Quit** exits and stops the quota reader if this app started it.
 
 The thick outer ring shows quota remaining in the provider's color. The thin gray inner ring shows time remaining when the reset time is known. Percentage text turns amber when quota remaining falls below half of time remaining, and red below one quarter.

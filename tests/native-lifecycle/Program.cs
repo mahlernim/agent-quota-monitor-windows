@@ -23,7 +23,7 @@ internal static class Program
 {
     private static int checks;
     private static readonly string[] Cases = { "late-status", "late-preferences", "late-startup", "snapshots", "owned-quit", "external-quit", "cleanup-failure", "instances",
-        "retry-success", "retry-parallel", "retry-quit", "retry-poll", "escape", "refresh-feedback", "activation-suggestion" };
+        "retry-success", "retry-parallel", "retry-quit", "retry-poll", "escape", "center-floating", "refresh-feedback", "activation-suggestion" };
     [STAThread]
     private static int Main(string[] args)
     {
@@ -87,7 +87,7 @@ internal static class Program
             int hides = 0;
             var floating = new FloatingWindow(() => {}, () => { ++hides; Invoke(app, "HideFloating"); })
                 { Left = -32000, Top = -32000, ShowActivated = false };
-            var tray = new TrayController(() => {}, () => {}, () => {}, () => {});
+            var tray = new TrayController(() => {}, () => {}, () => {}, () => Invoke(app, "CenterFloating"), () => {});
             Set(app, "main", main); Set(app, "floating", floating); Set(app, "tray", tray);
             Set(app, "preferencesLoaded", args[0] != "late-preferences");
             var cached = new List<QuotaItem> { new() { Key = QuotaItem.MakeKey("kept", "g", "b"), AccountId = "kept", GroupId = "g", BucketId = "b", Status = "live", Remaining = 77, Code = "CL" } };
@@ -100,6 +100,25 @@ internal static class Program
             {
                 switch (args[0])
                 {
+                    case "center-floating":
+                    {
+                        floating.SetData(cached);
+                        var menu = Field<System.Windows.Forms.NotifyIcon>(tray, "_notifyIcon").ContextMenuStrip!;
+                        int index = menu.Items.IndexOf(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Single(i => i.Text == "Toggle floating monitor"));
+                        var center = menu.Items[index + 1];
+                        if (center.Text != "Center floating monitor") throw new Exception("Missing tray recovery command");
+                        for (int attempt = 0; attempt < 2; attempt++)
+                        {
+                            floating.Left = -32000;
+                            floating.Top = -32000;
+                            center.PerformClick();
+                            var area = SystemParameters.WorkArea;
+                            if (!floating.IsVisible || Math.Abs(floating.Left + floating.ActualWidth / 2 - area.Left - area.Width / 2) > 1
+                                || Math.Abs(floating.Top + floating.ActualHeight / 2 - area.Top - area.Height / 2) > 1)
+                                throw new Exception("Floating monitor did not center");
+                        }
+                        break;
+                    }
                     case "activation-suggestion":
                     {
                         var sample = JsonNode.Parse("""

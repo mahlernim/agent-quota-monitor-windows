@@ -12,17 +12,19 @@ public sealed class TrayController : IDisposable
     private Icon? _ownedIcon;
     private bool _disposed;
 
-    public TrayController(Action showMain, Action showSettings, Action toggleFloating, Action quit)
+    public TrayController(Action showMain, Action showSettings, Action toggleFloating, Action centerFloating, Action quit)
     {
         ArgumentNullException.ThrowIfNull(showMain);
         ArgumentNullException.ThrowIfNull(showSettings);
         ArgumentNullException.ThrowIfNull(toggleFloating);
+        ArgumentNullException.ThrowIfNull(centerFloating);
         ArgumentNullException.ThrowIfNull(quit);
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show monitor", null, (_, _) => showMain());
         menu.Items.Add("Settings", null, (_, _) => showSettings());
         menu.Items.Add("Toggle floating monitor", null, (_, _) => toggleFloating());
+        menu.Items.Add("Center floating monitor", null, (_, _) => centerFloating());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => quit());
 
