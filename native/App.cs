@@ -98,7 +98,7 @@ public sealed class App : Application
         floating.ScaleChanged += () => { if (preferencesLoaded) { placementSave.Stop(); placementSave.Start(); } };
         floating.LocationChanged += (_, _) => { if (preferencesLoaded) { placementSave.Stop(); placementSave.Start(); } };
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(Window.OpacityProperty, typeof(Window)).AddValueChanged(floating, (_, _) => { if (preferencesLoaded) { opacity = floating.Opacity; placementSave.Stop(); placementSave.Start(); } });
-        tray = new TrayController(ShowMain, ShowAccounts, ToggleFloating, () => _ = Quit());
+        tray = new TrayController(ShowMain, ShowAccounts, ToggleFloating, CenterFloating, () => _ = Quit());
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
         if (!Environment.GetCommandLineArgs().Contains("--minimized")) main.Show();
@@ -582,6 +582,16 @@ public sealed class App : Application
         accounts.Closed += (_, _) => accounts = null; accounts.Show();
     }
     private void ToggleFloating() { if (stopping) return; if (floating!.IsVisible) HideFloating(); else { floating.Opacity = opacity; floating.Show(); _ = Post("/api/desktop", new { desktopFloating = true }); } }
+    private void CenterFloating()
+    {
+        if (stopping || !preferencesLoaded || floating is null) return;
+        if (!floating.IsVisible) ToggleFloating();
+        floating.UpdateLayout();
+        var area = SystemParameters.WorkArea;
+        floating.Left = area.Left + Math.Max(0, (area.Width - floating.ActualWidth) / 2);
+        floating.Top = area.Top + Math.Max(0, (area.Height - floating.ActualHeight) / 2);
+    }
+
     private void HideFloating() { if (stopping) return; floating?.Hide(); _ = Post("/api/desktop", new { desktopFloating = false }); }
     private async Task Post(string path, object value)
     {
