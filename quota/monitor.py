@@ -8,6 +8,7 @@ from .copilot import copilot_account
 from .retry import MAX_TIMESTAMP, deadline, delay_seconds, finite_number
 
 INTERVAL = 300
+SIGN_IN_DELAYS = (300, 900, 1800)
 SUPPORTED_PROVIDERS = ('codex', 'claude', 'antigravity', 'copilot')
 # Failures that never reached the provider. They retry at the normal interval.
 LOCAL_FAILURES = frozenset(('network_unavailable', 'session_expired', 'copilot_node_update_required'))
@@ -122,8 +123,14 @@ class Monitor:
         try:
             self.rows = vault.load()
             # Early preview snapshots included product attribution as a quota.
-            for row in self.rows.values():
+            for key, row in self.rows.items():
                 repair_retry_state(row, self.clock())
+                # Older versions paused indefinitely after the first sign-in screen.
+                if (key == SESSION_ID and row.get('error') == 'sign_in_required'
+                        and row.get('retryState') == 'needs_user_action'
+                        and not row.get('providerCooldown') and 'signInFailures' not in row):
+                    row.update(retryState='retrying_sign_in', signInFailures=1,
+                               nextAttempt=(row.get('lastAttempt') or 0) + SIGN_IN_DELAYS[0])
                 # After repair, so an oversized saved deadline is already suspended.
                 allow_startup_retry(row)
                 if row.get('provider') == 'claude':
@@ -334,6 +341,8 @@ class Monitor:
             return
         row = {k: v for k, v in account.items() if k != 'read'}
         row.update(groups=old.get('groups', []), lastSuccess=old.get('lastSuccess'), lastAttempt=now)
+        if key == SESSION_ID and finite_number(old.get('lastSignInErrorAt')):
+            row['lastSignInErrorAt'] = old['lastSignInErrorAt']
         try:
             groups, label = account['read']()
             if not groups or not any(b.get('remaining') is not None or b.get('disabled') is True or b.get('unlimited') is True or b.get('amountRemaining') is not None or b.get('entitlement') is not None for g in groups for b in g['buckets']):
@@ -353,7 +362,17 @@ class Monitor:
                 # A failed read belongs to no newly observed account. Keep the
                 # label that accompanied the retained last successful reading.
                 row['label'] = old.get('label', row['label'])
-                if code in ('sign_in_required', 'antigravity_trust_required', 'antigravity_setup_required') and not provider_delay:
+                if code == 'sign_in_required':
+                    prior = old.get('signInFailures', 0)
+                    if type(prior) is not int or prior < 0 or old.get('error') != code:
+                        prior = 0
+                    row.update(lastSignInErrorAt=now, signInFailures=min(prior + 1, len(SIGN_IN_DELAYS) + 1))
+                    if prior < len(SIGN_IN_DELAYS):
+                        next_attempt = deadline(now, max(SIGN_IN_DELAYS[prior], provider_delay))
+                        row.update(retryState='retrying_sign_in', nextAttempt=next_attempt)
+                    elif not provider_delay:
+                        row.update(retryState='needs_user_action', nextAttempt=None)
+                elif code in ('antigravity_trust_required', 'antigravity_setup_required') and not provider_delay:
                     row.update(retryState='needs_user_action', nextAttempt=None)
             if next_attempt is None:
                 row.update(retryState='suspended', retryReason='provider_cooldown_unrepresentable')
@@ -394,7 +413,7 @@ class Monitor:
             with self.lock:
                 session = self.rows.get(SESSION_ID, {})
                 local_setup = session.get('error') in ('antigravity_cli_unavailable', 'antigravity_cli_auth_unsupported')
-                if (manual and (session.get('retryState') == 'needs_user_action' or local_setup)
+                if (manual and (session.get('retryState') in ('needs_user_action', 'retrying_sign_in') or local_setup)
                         and not session.get('providerCooldown') and session.get('retryState') != 'suspended'):
                     session.pop('retryState', None)
                     session.pop('nextAttempt', None)

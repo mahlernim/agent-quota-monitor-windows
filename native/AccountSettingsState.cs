@@ -11,7 +11,7 @@ internal sealed record AccountProblem(string Summary, string? Action = null, str
 internal sealed record AccountStatus(string Id, string Provider, string Label, string Status,
     string Source, string Identity, string Error, double? LastSuccess, double? NextAttempt, string QuotaDetails = "", string RetryState = "",
     double? SessionExpiresAt = null, double? SessionRenewedAt = null, string ClientVersion = "", string ClientState = "",
-    string ClientUpdateMethod = "", string ClientMinimumVersion = "")
+    string ClientUpdateMethod = "", string ClientMinimumVersion = "", double? LastSignInErrorAt = null)
 {
     internal static AccountStatus[] Parse(JsonElement status)
     {
@@ -29,7 +29,8 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
         Text(account, "source"), Text(account, "identityStatus"), Text(account, "error"),
         Number(account, "lastSuccess"), Number(account, "nextAttempt"), DescribeQuotas(account), Text(account, "retryState"),
         Number(account, "sessionExpiresAt"), Number(account, "sessionRenewedAt"), Text(account, "clientVersion"),
-        Text(account, "clientState"), Text(account, "clientUpdateMethod"), Text(account, "clientMinimumVersion"));
+        Text(account, "clientState"), Text(account, "clientUpdateMethod"), Text(account, "clientMinimumVersion"),
+        Number(account, "lastSignInErrorAt"));
 
     internal static string Timestamp(double? seconds, string fallback)
     {
@@ -76,6 +77,8 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
         : Error switch
     {
         "" => "",
+        "sign_in_required" when Provider == "antigravity" && RetryState == "retrying_sign_in" =>
+            "The CLI showed a sign-in screen. The monitor will check again automatically. You can also press Refresh.",
         "sign_in_required" when Provider == "antigravity" =>
             "Choose Sign in to open the official Antigravity CLI, then press Refresh after signing in.",
         "antigravity_source_retired" =>
@@ -149,6 +152,8 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
             return Error switch
             {
                 "" => null,
+                "sign_in_required" when Provider == "antigravity" && RetryState == "retrying_sign_in" =>
+                    new("The monitor will check the Antigravity session again automatically.", "refresh", "Refresh"),
                 "sign_in_required" when Provider == "antigravity" =>
                     new("The Antigravity CLI needs sign-in.", "sign-in", "Sign in"),
                 "antigravity_cli_unavailable" => new("Install the official Antigravity CLI.", "install-cli", "Install CLI"),
@@ -200,6 +205,8 @@ internal sealed record AccountStatus(string Id, string Provider, string Label, s
         "Error · " + (Error.Length > 0 ? Error : "none"),
         "Retry state · " + (RetryState.Length > 0 ? RetryState : "normal"),
         "Source · " + (Source.Length > 0 ? Source : "not reported"),
+        Provider == "antigravity" && LastSignInErrorAt != null
+            ? "Last CLI sign-in screen at " + Timestamp(LastSignInErrorAt, "unknown") : "",
         ClientDetails,
         "Identity · " + (Identity.Length > 0 ? Identity : "not reported"),
         "Account ID · " + Id,

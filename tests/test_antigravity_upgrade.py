@@ -55,12 +55,13 @@ class AntigravityUpgradeTests(unittest.TestCase):
                 self.assertEqual(monitor.rows[SESSION_ID]['groups'], groups(62))
                 now += 301
                 monitor.refresh()
-                self.assertEqual(monitor.rows[SESSION_ID]['retryState'], 'needs_user_action')
+                self.assertEqual(monitor.rows[SESSION_ID]['retryState'], 'retrying_sign_in')
                 monitor = start()
-                now += 600
+                now += 240
                 monitor.refresh()
                 self.assertEqual(transport.call_count, 2)
-                monitor.refresh(manual=True)
+                now += 60
+                monitor.refresh()
                 self.assertEqual(transport.call_count, 3)
             rows = {row['id']: row for row in monitor.snapshot()['accounts']}
             self.assertNotIn(old_id, rows)

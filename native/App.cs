@@ -531,6 +531,9 @@ public sealed class App : Application
                 await updates.Check(true);
                 if (!stopping) main.ShowNotice(updates.Status);
                 return;
+            case "refresh":
+                await RefreshAsync();
+                return;
             case "retry":
                 await ActionPost("/api/wake", new { }, "Retrying accounts that couldn't connect. Provider cooldowns still apply.");
                 return;
