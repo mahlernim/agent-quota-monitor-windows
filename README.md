@@ -6,7 +6,7 @@ It uses your official clients' existing sign-ins and sends no model prompts to c
 
 [Visit the website](https://ahn-lab.org/agent-quota-monitor-windows/) for a quick tour and a visual guide to reading quota rings.
 
-**[Download the Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.4/agent-quota-monitor-windows-0.5.4-setup-win-x64.exe)** · [Portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.4/agent-quota-monitor-windows-0.5.4-win-x64.zip) · [Release notes](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.4)
+**[Download the Windows installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.5/agent-quota-monitor-windows-0.5.5-setup-win-x64.exe)** · [Portable ZIP](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.5/agent-quota-monitor-windows-0.5.5-win-x64.zip) · [Release notes](https://github.com/mahlernim/agent-quota-monitor-windows/releases/tag/v0.5.5)
 
 ![Main window with grouped quota rings](docs/images/main-window.png)
 
@@ -43,7 +43,7 @@ It uses your official clients' existing sign-ins and sends no model prompts to c
 
 For Windows 10 or 11 on x64. Python and .NET runtimes are bundled. You need an eligible account and the official coding client for each provider you enable.
 
-1. Download and run the [Windows x64 installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.4/agent-quota-monitor-windows-0.5.4-setup-win-x64.exe). No administrator rights are needed.
+1. Download and run the [Windows x64 installer](https://github.com/mahlernim/agent-quota-monitor-windows/releases/download/v0.5.5/agent-quota-monitor-windows-0.5.5-setup-win-x64.exe). No administrator rights are needed.
 2. Open **Agent Quota Monitor** from the Start menu.
 3. Open **Settings** (the gear icon) and tick the providers you use. Changes save right away.
 4. Follow the account's setup or sign-in button if needed. Once a reading appears, click a ring to put it in the tray and click its pin to add it to the floating monitor.
@@ -149,7 +149,7 @@ A gray ring with a **stale** badge shows the last value the monitor could read. 
 | Banner | What it means | Action |
 | --- | --- | --- |
 | The Antigravity CLI is missing | Quota monitoring requires the official CLI | Choose **Install CLI** |
-| The Antigravity CLI needs sign-in | The CLI session lapsed | Choose **Sign in**, complete the CLI login, then press **Refresh** |
+| The Antigravity CLI needs sign-in | The CLI repeatedly requested sign-in | Choose **Sign in**, complete the CLI login, then press **Refresh** |
 | Codex didn't accept the saved session | The Codex session lapsed | Open Codex, or **Sign in** |
 | Claude Code is too old for CLI-managed reads | An older client is using the saved-session reader | Choose **Review CLI updates**, check for a newer version, and confirm the update |
 | Your Claude Code session expired | The saved Claude Code session needs renewal | Update an outdated client first, or choose **Sign in** if the official login needs attention |
@@ -198,7 +198,7 @@ To uninstall, use Windows **Installed apps**. App files, shortcuts, and the star
 ## Troubleshooting
 
 - **An account is missing.** Sign in through the provider's official client, wait a minute, then press **Refresh**.
-- **An Antigravity CLI account is stale.** Wait for the next eligible read shown in Settings, then press **Refresh**. If the CLI needs sign-in, run `agy` in a terminal, sign in, run `agy -p /usage`, and refresh again.
+- **An Antigravity CLI account is stale.** If the CLI shows a sign-in screen, the monitor checks again after 5 minutes, then 15 minutes, then 30 minutes. Provider cooldowns may extend the wait. Press **Refresh** to check sooner. If all three retries fail with the same sign-in screen, choose **Sign in**, complete the CLI login and press **Refresh**.
 - **Claude says the session expired, but Claude Code is open.** Older clients use the saved-token reader. Update Claude Code to use CLI-managed reads. If the official client still requires a new login, choose **Sign in** and complete the browser login. No message is needed, even when your five-hour quota is exhausted. Signing in does not reset your quota.
 - **Claude Code could not read quota.** Open Claude Code and run `/usage` to check its connection. The monitor keeps the last reading marked stale and retries automatically. A failed quota read alone does not mean you need to sign in again.
 - **Codex says the session wasn't accepted.** Open the Codex app or CLI. If that doesn't help, use **Sign in**.

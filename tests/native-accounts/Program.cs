@@ -334,6 +334,9 @@ internal static class Program
         const string desktopSource = "Official running Antigravity local service";
         Check(Antigravity(cliSource, "sign_in_required").Guidance.Contains("Choose Sign in", StringComparison.Ordinal),
             "Sign-in opens the official CLI");
+        var recovering = Antigravity(cliSource, "sign_in_required") with { RetryState = "retrying_sign_in", LastSignInErrorAt = 1800000000 };
+        Check(recovering.Problem?.Action == "refresh" && recovering.Guidance.Contains("automatically")
+            && recovering.Diagnostics().Contains("Last CLI sign-in screen"), "Transient CLI sign-in retries before asking for login");
         Check(Antigravity(desktopSource, "antigravity_source_retired").Guidance.Contains("Saved account reading", StringComparison.Ordinal),
             "An archived reading explains how to follow the current session");
         Check(Antigravity(cliSource, "antigravity_trust_required").Guidance.Contains("trust screen", StringComparison.Ordinal),

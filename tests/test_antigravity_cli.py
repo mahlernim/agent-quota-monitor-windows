@@ -55,17 +55,44 @@ class SessionTests(unittest.TestCase):
                          (previous['label'], previous['groups'], previous['lastSuccess']))
         self.assertEqual(latest['status'], 'stale')
 
-    def test_sign_in_pause_survives_restart_until_manual_recovery(self):
+    def test_sign_in_retries_survive_restart_then_pause_until_manual_recovery(self):
         self.read.side_effect = providers.ReadError('sign_in_required')
         self.monitor.refresh()
+        for count, delay in enumerate((300, 900, 1800), 1):
+            self.assertEqual(self.row()['nextAttempt'], self.now + delay)
+            self.monitor = Monitor(self.vault, clock=lambda: self.now, settings_vault=self.settings)
+            self.now += delay - 60
+            self.monitor.refresh()
+            self.assertEqual(self.read.call_count, count)
+            self.now += 60
+            self.monitor.refresh()
+            self.assertEqual(self.read.call_count, count + 1)
         self.now += 86400
         self.monitor = Monitor(self.vault, clock=lambda: self.now, settings_vault=self.settings)
         self.monitor.refresh()
-        self.read.assert_called_once()
+        self.assertEqual(self.read.call_count, 4)
         self.assertEqual(self.row()['retryState'], 'needs_user_action')
         self.read.side_effect = None
         self.monitor.refresh(manual=True)
-        self.assertEqual(self.read.call_count, 2)
+        self.assertEqual(self.read.call_count, 5)
+        self.assertEqual(self.row()['status'], 'live')
+        self.assertEqual(self.row()['lastSignInErrorAt'], self.now - 86400)
+        self.assertNotIn('signInFailures', self.row())
+
+    def test_upgrade_resumes_old_sign_in_pause_only(self):
+        for error in ('sign_in_required', 'antigravity_setup_required', 'antigravity_trust_required'):
+            self.vault.save({cli.SESSION_ID: dict(id=cli.SESSION_ID, provider='antigravity', status='pending',
+                error=error, retryState='needs_user_action', lastAttempt=self.now - 500, nextAttempt=None)})
+            monitor = Monitor(self.vault, clock=lambda: self.now, settings_vault=self.settings)
+            monitor.refresh()
+            self.assertEqual(monitor.rows[cli.SESSION_ID]['status'], 'live' if error == 'sign_in_required' else 'pending')
+        self.read.assert_called_once()
+
+    def test_manual_refresh_during_sign_in_wait(self):
+        self.read.side_effect = providers.ReadError('sign_in_required')
+        self.monitor.refresh()
+        self.read.side_effect = None
+        self.monitor.refresh(manual=True)
         self.assertEqual(self.row()['status'], 'live')
 
     def test_manual_refresh_recovers_after_cli_install(self):
