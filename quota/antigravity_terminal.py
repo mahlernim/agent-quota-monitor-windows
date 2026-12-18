@@ -90,11 +90,6 @@ def parse_panel(rows, now, email):
     if not any(_FOOTER in row.lower() for row in rows[end:]):
         raise ReadError('schema_changed')
     lines = [row.strip() for row in rows[start:end] if row.strip()]
-    # agy 1.5.32 can append a plan offer before the explanatory footer.
-    # Match the destination so changes to the plan name or campaign are harmless.
-    if (len(lines) >= 2 and lines[-2].startswith('You can upgrade ')
-            and re.fullmatch(r'https://antigravity\.google/g1-upgrade(?:\?\S*)?', lines[-1])):
-        lines = lines[:-2]
     groups = []
     group = None
     consumed = set()
@@ -104,6 +99,14 @@ def parse_panel(rows, now, email):
             continue
         if line.startswith('Account:') and email is not None and line[8:].strip() != email:
             raise ReadError('identity_changed')
+        # PLAN starts a separate section. Its copy, link label and URL vary.
+        # Keep scanning for account mismatches and subsequent model sections.
+        if re.fullmatch(r'PLAN(?:\s+Google AI .+)?', line):
+            group = None
+            continue
+        if (line.startswith('You can upgrade ') and i == len(lines) - 2
+                and re.fullmatch(r'https://antigravity\.google/g1-upgrade(?:\?\S*)?', lines[-1])):
+            break
         if line.isupper() and line != 'DISABLED':
             group = None
             if line in _GROUPS:
