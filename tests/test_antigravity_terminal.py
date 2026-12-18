@@ -100,7 +100,11 @@ class QuotaPanelTests(unittest.TestCase):
         footer = PANEL[-2:]
         expected = terminal.parse_panel(quotas + footer, 0, EMAIL)
         self.assertEqual(terminal.parse_panel(quotas + offer + footer, 0, EMAIL), expected)
-        for invalid in [quotas[:-1] + offer, quotas + ['Daily Limit Remaining'] + offer,
+        plan = ['PLAN  Google AI Pro', offer[0], 'Upgrade to AI Ultra:', offer[1]]
+        self.assertEqual(terminal.parse_panel(quotas + plan + footer, 0, EMAIL), expected)
+        with self.assertRaisesRegex(ReadError, 'identity_changed'):
+            terminal.parse_panel(quotas + plan + ['Account: other@example.test'] + footer, 0, EMAIL)
+        for invalid in [quotas[:-1] + plan, quotas[:-1] + offer, quotas + ['Daily Limit Remaining'] + offer,
                         quotas + offer[:1], quotas + offer + ['Weekly Limit Remaining']]:
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ReadError, 'schema_changed'):
                 terminal.parse_panel(invalid + footer, 0, EMAIL)
