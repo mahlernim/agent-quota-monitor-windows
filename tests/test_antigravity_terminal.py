@@ -93,6 +93,18 @@ class QuotaPanelTests(unittest.TestCase):
         self.assertEqual(argon['id'], 'gemini-argon')
         self.assertEqual([b['id'] for b in argon['buckets']], ['weekly'])
 
+    def test_optional_upgrade_offer_after_last_group(self):
+        quotas = PANEL[:PANEL.index('GEMINI 4 ARGON')]
+        offer = ['You can upgrade to a Google AI Ultra plan to receive higher rate limits.',
+                 'https://antigravity.google/g1-upgrade?utm_campaign=argon_cli_usage']
+        footer = PANEL[-2:]
+        expected = terminal.parse_panel(quotas + footer, 0, EMAIL)
+        self.assertEqual(terminal.parse_panel(quotas + offer + footer, 0, EMAIL), expected)
+        for invalid in [quotas[:-1] + offer, quotas + ['Daily Limit Remaining'] + offer,
+                        quotas + offer[:1], quotas + offer + ['Weekly Limit Remaining']]:
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ReadError, 'schema_changed'):
+                terminal.parse_panel(invalid + footer, 0, EMAIL)
+
     def test_rejects_clipping_and_changed_known_shapes(self):
         for panel in [PANEL[:9], PANEL[9:], PANEL[:-1],
                       [r.replace('47.25%', '147%') for r in PANEL],

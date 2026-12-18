@@ -90,6 +90,11 @@ def parse_panel(rows, now, email):
     if not any(_FOOTER in row.lower() for row in rows[end:]):
         raise ReadError('schema_changed')
     lines = [row.strip() for row in rows[start:end] if row.strip()]
+    # agy 1.5.32 can append a plan offer before the explanatory footer.
+    # Match the destination so changes to the plan name or campaign are harmless.
+    if (len(lines) >= 2 and lines[-2].startswith('You can upgrade ')
+            and re.fullmatch(r'https://antigravity\.google/g1-upgrade(?:\?\S*)?', lines[-1])):
+        lines = lines[:-2]
     groups = []
     group = None
     consumed = set()
