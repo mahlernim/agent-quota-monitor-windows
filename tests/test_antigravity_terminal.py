@@ -105,7 +105,7 @@ class QuotaPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ReadError, 'identity_changed'):
             terminal.parse_panel(quotas + plan + ['Account: other@example.test'] + footer, 0, EMAIL)
         for invalid in [quotas[:-1] + plan, quotas[:-1] + offer, quotas + ['Daily Limit Remaining'] + offer,
-                        quotas + offer[:1], quotas + offer + ['Weekly Limit Remaining']]:
+                        quotas + offer + ['Weekly Limit Remaining']]:
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ReadError, 'schema_changed'):
                 terminal.parse_panel(invalid + footer, 0, EMAIL)
 
@@ -118,6 +118,46 @@ class QuotaPanelTests(unittest.TestCase):
                       PANEL[:8] + ['GEMINI MODELS'] + PANEL[8:]]:
             with self.subTest(panel=panel), self.assertRaisesRegex(ReadError, 'schema_changed'):
                 terminal.parse_panel(panel, 0, EMAIL)
+
+    def test_wrapped_model_list_from_cli_1_6_4(self):
+        wrapped = ['Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini',
+                   'Hydrogen, Orchestrator (Neon), Orchestrator (Carbon)']
+        expected = terminal.parse_panel(PANEL, 0, EMAIL)
+        for extra in ([], ['GPT-6'], ['Weekly models may vary']):
+            i = PANEL.index('Models within this group: Gemini')
+            panel = PANEL[:i] + wrapped + extra + PANEL[i + 1:]
+            with self.subTest(extra=extra):
+                self.assertEqual(terminal.parse_panel(panel, 0, EMAIL), expected)
+
+    def test_announcements_never_change_or_hide_quotas(self):
+        expected = terminal.parse_panel(PANEL, 0, EMAIL)
+        start, end = PANEL.index('Account: ' + EMAIL) + 1, len(PANEL) - 2
+        for notice in ('Happy holidays! Enjoy 2x usage until Jan 1.', 'HAPPY HOLIDAYS!'):
+            for i in range(start, end + 1):
+                panel = PANEL[:i] + [notice] + PANEL[i:]
+                with self.subTest(notice=notice, i=i):
+                    try:
+                        self.assertEqual(terminal.parse_panel(panel, 0, EMAIL), expected)
+                    except ReadError as error:
+                        # Only an uppercase line directly above a missing window is ambiguous.
+                        self.assertEqual(error.code, 'schema_changed')
+                        self.assertTrue(notice.isupper() and PANEL[i] == 'Five Hour Limit Remaining')
+
+    def test_unlabelled_or_repeated_values_are_rejected(self):
+        i = PANEL.index('Weekly Limit Remaining')
+        for panel in [PANEL[:i] + PANEL[i + 1:], PANEL[:i + 1] + ['[██░] 10%'] + PANEL[i + 1:],
+                      PANEL[:i + 1] + ['Disabled'] + PANEL[i + 1:],
+                      PANEL[:i + 2] + ['Quota available'] + PANEL[i + 2:]]:
+            with self.subTest(panel=panel), self.assertRaisesRegex(ReadError, 'schema_changed'):
+                terminal.parse_panel(panel, 0, EMAIL)
+
+    def test_partial_redraw_is_read_again(self):
+        partial = [r for r in PANEL if r != '[██░] 47.25%']
+        child = ScriptedTerminal([PROMPT, PICKER, partial, PANEL, PROMPT])
+        self.assertEqual(len(terminal._inspect(child, child, child, False)[1]), 3)
+        child = ScriptedTerminal([PROMPT, PICKER, partial])
+        with self.assertRaisesRegex(ReadError, 'schema_changed'):
+            terminal._inspect(child, child, child, False)
 
     def test_unknown_group_is_not_relabelled(self):
         panel = PANEL[:-2] + ['NEW MODELS', 'Five Hour Limit Remaining', '[█] 100%', 'Quota available'] + PANEL[-2:]

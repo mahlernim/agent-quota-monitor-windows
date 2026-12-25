@@ -20,6 +20,9 @@ _WINDOWS = {
     'Five Hour Limit Remaining': ('5h', 18000),
     'Gemini 4 Argon Weekly Limit': ('weekly', 604800),
 }
+_LIMIT = re.compile(r'(?:[\w-]+ )+Limit(?: Remaining)?')
+_PROGRESS = re.compile(r'\[[█░▓▒ =#-]+\]\s+(\d+(?:\.\d+)?)%')
+_DESCRIPTION = 'Models within this group:'
 _EMAIL = re.compile(r"[^\s()<>@]+@[^\s()<>@]+\.[^\s()<>@]+")
 _TITLE = 'Models & Quota'
 _FOOTER = 'esc close'
@@ -92,57 +95,90 @@ def parse_panel(rows, now, email):
     lines = [row.strip() for row in rows[start:end] if row.strip()]
     groups = []
     group = None
-    consumed = set()
+    window = None
     seen = set()
-    for i, line in enumerate(lines):
-        if i in consumed:
-            continue
-        if line.startswith('Account:') and email is not None and line[8:].strip() != email:
-            raise ReadError('identity_changed')
-        # PLAN starts a separate section. Its copy, link label and URL vary.
-        # Keep scanning for account mismatches and subsequent model sections.
-        if re.fullmatch(r'PLAN(?:\s+Google AI .+)?', line):
-            group = None
-            continue
-        if (line.startswith('You can upgrade ') and i == len(lines) - 2
-                and re.fullmatch(r'https://antigravity\.google/g1-upgrade(?:\?\S*)?', lines[-1])):
-            break
-        if line.isupper() and line != 'DISABLED':
-            group = None
-            if line in _GROUPS:
-                if line in seen:
-                    raise ReadError('schema_changed')
-                seen.add(line)
-                key, name = _GROUPS[line]
-                group = dict(id=key, label=name, buckets=[])
-                groups.append(group)
-            continue
-        if group is None or line.startswith('Models within this group:'):
-            continue
-        if line not in _WINDOWS:
+
+    def finish():
+        """Add the open window, which must have exactly one value and reset."""
+        nonlocal window
+        if window is None:
+            return
+        line, values, resets = window
+        window = None
+        if len(values) != 1:
             raise ReadError('schema_changed')
         key, duration = _WINDOWS[line]
-        if (group['id'] == 'gemini-argon') != (line == 'Gemini 4 Argon Weekly Limit'):
-            raise ReadError('schema_changed')
-        if any(bucket['id'] == key for bucket in group['buckets']) or i + 1 >= len(lines):
-            raise ReadError('schema_changed')
-        if lines[i + 1].lower() == 'disabled':
+        if values[0] is None:
             bucket = dict(model.bucket(key, line, None, duration), disabled=True)
-            consumed.add(i + 1)
         else:
-            progress = re.fullmatch(r'\[[█░▓▒ =#-]+\]\s+(\d+(?:\.\d+)?)%', lines[i + 1])
-            if not progress or i + 2 >= len(lines):
+            remaining = model.percent(values[0])
+            if remaining is None or len(resets) != 1:
                 raise ReadError('schema_changed')
-            remaining = model.percent(float(progress[1]))
-            if remaining is None:
-                raise ReadError('schema_changed')
-            reset = _reset(lines[i + 2], now)
-            bucket = model.bucket(key, line, remaining, duration, reset)
-            consumed.update((i + 1, i + 2))
+            bucket = model.bucket(key, line, remaining, duration, _reset(resets[0], now))
         group['buckets'].append(bucket)
+
+    # Headings, values and resets are strict. Other copy (wrapped model lists,
+    # offers, announcements) varies between CLI versions and is ignored.
+    for i, line in enumerate(lines):
+        following = lines[i + 1] if i + 1 < len(lines) else ''
+        if line.startswith('Account:') and email is not None and line[8:].strip() != email:
+            raise ReadError('identity_changed')
+        if line in _GROUPS:
+            finish()
+            if line in seen:
+                raise ReadError('schema_changed')
+            seen.add(line)
+            key, name = _GROUPS[line]
+            group = dict(id=key, label=name, buckets=[])
+            groups.append(group)
+            continue
+        if group is None:
+            continue
+        # PLAN starts a separate section without quota windows.
+        if re.fullmatch(r'PLAN(?:\s+Google AI .+)?', line):
+            finish()
+            group = None
+            continue
+        if line.isupper() and line != 'DISABLED' and (group['buckets'] or window):
+            if following.startswith(_DESCRIPTION):
+                finish()
+                group = None
+            elif _LIMIT.fullmatch(following):
+                finish()
+                # An announcement here looks like a new group. Never guess who
+                # owns a window that the current group is still missing.
+                if _accepts(group, following):
+                    raise ReadError('schema_changed')
+                group = None
+            continue
+        if line.startswith(_DESCRIPTION):
+            if group['buckets'] or window:
+                raise ReadError('schema_changed')
+        elif _LIMIT.fullmatch(line):
+            finish()
+            if not _accepts(group, line):
+                raise ReadError('schema_changed')
+            window = (line, [], [])
+        elif line.lower() == 'disabled' or line.startswith('['):
+            progress = _PROGRESS.fullmatch(line)
+            if progress or line.lower() == 'disabled':
+                if window is None:
+                    raise ReadError('schema_changed')
+                window[1].append(float(progress[1]) if progress else None)
+        elif line == 'Quota available' or line.startswith('Refreshes in '):
+            if window is None:
+                raise ReadError('schema_changed')
+            window[2].append(line)
+    finish()
     if not groups or any(not g['buckets'] for g in groups):
         raise ReadError('schema_changed')
     return groups
+
+
+def _accepts(group, line):
+    if line not in _WINDOWS or (group['id'] == 'gemini-argon') != (line == 'Gemini 4 Argon Weekly Limit'):
+        return False
+    return all(bucket['id'] != _WINDOWS[line][0] for bucket in group['buckets'])
 
 
 def _workspace():
@@ -167,6 +203,8 @@ def _inspect(terminal, display, stream, hide):
     rows = []
     previous_error = None
     error_since = 0
+    panel_error = None
+    panel_since = 0
     while time.monotonic() < deadline:
         output = terminal.read()
         if output:
@@ -176,7 +214,7 @@ def _inspect(terminal, display, stream, hide):
             stream.feed(output)
             rows = [line.strip() for line in display.display]
         elif not terminal.isalive():
-            raise ReadError(previous_error or 'antigravity_cli_failed')
+            raise ReadError(previous_error or panel_error or 'antigravity_cli_failed')
         else:
             time.sleep(.04)
         error = _screen_error(rows)
@@ -188,6 +226,8 @@ def _inspect(terminal, display, stream, hide):
                 raise ReadError(error)
             continue
         if not output:
+            if panel_error and time.monotonic() - panel_since >= 1:
+                raise ReadError(panel_error)
             continue
         address = None if hide else _header(rows)
         prompt = any(line.startswith('? for shortcuts') for line in rows)
@@ -204,7 +244,15 @@ def _inspect(terminal, display, stream, hide):
               and not any('loading quota' in row.lower() for row in rows)):
             if address != email:
                 raise ReadError('identity_changed')
-            groups = parse_panel(rows, time.time(), email)
+            try:
+                groups = parse_panel(rows, time.time(), email)
+            except ReadError as changed:
+                if changed.code != 'schema_changed':
+                    raise
+                # Output can arrive mid-redraw. Reject only a panel that settles.
+                panel_error, panel_since = changed.code, time.monotonic()
+                continue
+            panel_error = None
             terminal.write('\x1b')
             stage = 'closed'
         elif stage == 'closed' and prompt and not any(_FOOTER in row.lower() for row in rows):
@@ -212,7 +260,7 @@ def _inspect(terminal, display, stream, hide):
                 raise ReadError('identity_changed')
             terminal.write('\x04')
             return email, groups
-    raise ReadError(previous_error or 'antigravity_cli_timeout')
+    raise ReadError(previous_error or panel_error or 'antigravity_cli_timeout')
 
 
 def read_usage(executable):
